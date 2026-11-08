@@ -47,7 +47,7 @@ static void tun_apply(void)                     /* the settings' TUNING and KEY 
 }
 
 /* ---- CHORD: what each key down plays (+1), and how many keys hold each note (two chords can share one) */
-static uint8_t ch_of[128][4], ch_cnt[128];
+static uint8_t ch_of[128][4], ch_cnt[NTRK][128], ch_pt[128];   /* a key's chord notes (+1), each note's holders per track, the key's track */
 
 static uint32_t chord_notes(uint32_t note, uint8_t *out)   /* the chord on note (its root first); returns how many */
 {
@@ -68,38 +68,41 @@ static uint32_t chord_notes(uint32_t note, uint8_t *out)   /* the chord on note 
         if (note + (uint32_t)CH_IV[c][j] <= 127u) out[k++] = (uint8_t)(note + (uint32_t)CH_IV[c][j]);
     return k;
 }
-static void note_in1(uint32_t on, uint32_t note, uint32_t vel);
-static void note_in(uint32_t on, uint32_t note, uint32_t vel)   /* a note from the keys or MIDI: alone, or its chord */
+static void note_in1(uint32_t on, uint32_t note, uint32_t vel, uint32_t part);
+/* a note from the keys or MIDI: alone, or its chord. part = the track it began on (kept by its source): the chord's
+ * notes let go there, counted per track */
+static void note_in(uint32_t on, uint32_t note, uint32_t vel, uint32_t part)
 {
     uint32_t j;
-    note &= 127u;
+    note &= 127u; part %= NTRK;
     if (ch_of[note][0]) {                       /* its chord (as it was struck) lets go – also a new strike of it */
+        uint32_t p = ch_pt[note];
         for (j = 0; j < 4u && ch_of[note][j]; j++) {
             uint32_t m = ch_of[note][j] - 1u;
-            if (ch_cnt[m] && !--ch_cnt[m]) note_in1(0, m, 0);
+            if (ch_cnt[p][m] && !--ch_cnt[p][m]) note_in1(0, m, 0, p);
             ch_of[note][j] = 0;
         }
         if (!on) return;
     }
-    if (!(set.sc_chord % NCHORD)) { note_in1(on, note, vel); return; }
+    if (!(set.sc_chord % NCHORD)) { note_in1(on, note, vel, part); return; }
     if (on) {
         uint8_t m[4];
         uint32_t n = chord_notes(note, m);
+        ch_pt[note] = (uint8_t)part;
         for (j = 0; j < n; j++) {
             ch_of[note][j] = (uint8_t)(m[j] + 1u);
-            if (!ch_cnt[m[j]]++) note_in1(1, m[j], vel);
+            if (!ch_cnt[part][m[j]]++) note_in1(1, m[j], vel, part);
         }
-    } else note_in1(0, note, 0);
+    } else note_in1(0, note, 0, part);
 }
 static void chord_clear(void)                   /* all notes off came: forget the chords (their notes are gone) */
 {
-    uint32_t n, j;
-    for (n = 0; n < 128u; n++) { ch_cnt[n] = 0; for (j = 0; j < 4u; j++) ch_of[n][j] = 0; }
+    memset(ch_cnt, 0, sizeof ch_cnt); memset(ch_of, 0, sizeof ch_of);
 }
 static void chord_off(void)                     /* CHORD changed or a panic: nothing stays held */
 {
     uint32_t n;
-    for (n = 0; n < 128u; n++) if (ch_of[n][0]) note_in(0, n, 0);
+    for (n = 0; n < 128u; n++) if (ch_of[n][0]) note_in(0, n, 0, ch_pt[n]);
 }
 
 /* the page: KEY, SCALE, CHORD, TUNING – the title says what a key plays now (C MAJOR, the chord on KEY) */
