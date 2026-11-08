@@ -28,6 +28,9 @@ static void midi_rt(uint32_t st);
 #include "obv_engine.h"
 #include "obv_seq.h"
 #include "obv_patches.h"
+#include "cpu_meter.h"
+
+static cpu_meter_t cpu_m;                     /* the GLOBAL page: the slowest half of the last 2 s, the late ones */
 
 static void app_audio(int32_t *out, uint32_t n)
 {
@@ -37,6 +40,7 @@ static void app_audio(int32_t *out, uint32_t n)
     engine_audio(out, n);
 #ifndef OBV_HOST
     ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    cpu_meter_add(&cpu_m, ui_render_us, fm1_ms);
 #endif
 }
 
@@ -990,8 +994,10 @@ static void draw_page(void)
             t = title;
         }
         {
-            static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
-            cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");
+            static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5805 us), SYNC */
+            cpu[0] = 0; fmt_u(cpu, cpu_m.peak);   /* the slowest half of the last 2 s; "!N": N halves too late (crackles), 9 = 9+ */
+            if (cpu_m.over) { scat(cpu, "!"); fmt_u(cpu + slen(cpu), cpu_m.over > 9u ? 9u : cpu_m.over); } else scat(cpu, "us");
+            scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");
             static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
             scale_title(sct);
             ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : 0);
