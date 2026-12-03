@@ -1,0 +1,20 @@
+# REC with the COUNT-IN: a key 80 ms before the 1 is the 1's note (was: only heard, the first note missing);
+# a second on beat 2 as before. program 13 (no arp), GLO = GLOBAL, KNOB 2 = CLICK COUNT-IN, REC + PLAY, keys, PLAY stops, SEQ shows the steps
+2700 enc 6 12
+3000 btn 7
+3100 enc 3 1
+3200 enc 3 1
+3300 enc 3 1
+3400 shot
+3700 btn 13
+4000 btn 12
+5940 keys 0x1
+6100 keys 0
+6520 keys 0x10
+6700 keys 0
+8200 btn 12
+8400 btn 11
+8600 btn 11
+8700 enc 2 9
+8800 shot
+9000 end

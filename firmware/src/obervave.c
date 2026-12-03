@@ -562,18 +562,42 @@ static void take_check(void)                    /* the take is over: keys up and
 /* REC: a note (key, MIDI or the arp). Armed, the first note starts the loop on step 1. Recording, it lands where it was
  * heard, on top of what is there; when it is let go its length is written: a fraction of the step, or ties on, up to
  * the next note this recording started (legato) */
+static uint32_t dirty_tags, dirty_steps;        /* (defined below, with the others) */
+static void rec_wait_check(void)                /* REC waits for a track's bar: there it is */
+{
+    uint32_t w = rec_wait - 1u;
+    if (!rec_wait) return;
+    if (rec != REC_ON || seq_trk != w) rec_wait = 0;
+    else if (ctl_trk_on >> w & 1u && !(trk_pending() >> w & 1u)) { rec_wait = 0; dirty_steps = dirty_tags = 1; }
+}
+
+/* a key just before the 1 the recording starts on (the count-in's last beat, the bar a track waits for): within a
+ * sixteenth (200 ms at most) it is the 1's note. The user, 2026-12-03: "fehlt oft der 1. Ton ... immer bissle zu früh" */
+static int rec_early(void)
+{
+    uint32_t q = quarter_len(), w = q / 4u, c = seq_beat_cnt;
+    if (w > 8820u) w = 8820u;
+    if (rec != REC_ON || rec_from_arp || !ctl_seq_run || c + w < q) return 0;
+    return ctl_count ? !count_left : rec_wait && seq_beat_n % BAR_BEATS == 0u;
+}
+
 static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
 {
-    uint32_t t = seq_trk % NTRK, len = pat.trk[t].len, s0 = 0, n, k, held, sms, nudge = 0, sounding;
+    uint32_t t = seq_trk % NTRK, len = pat.trk[t].len, s0 = 0, n, k, held, sms, nudge = 0, sounding, early;
     note &= 127u; sounding = note;
     if (!len) return;
-    if (ctl_count || rec_wait) return;          /* counting in, waiting for the bar: notes only sound */
+    early = (uint32_t)rec_early();              /* (asked first: the ISR may reach the 1 right here) */
+    rec_wait_check();                           /* (the main loop's check can be a screen draw behind) */
+    if (ctl_count || rec_wait) {                /* counting in, waiting for the bar: notes only sound */
+        if (on ? !early : !rec_open[clampi((int32_t)note - pat.trk[t].transp, 1, 127)].t) return;
+    } else
+        early = 0;
     if (on && rec == REC_READY && !ctl_seq_run) {   /* the first note: from the top */
         ctl_seq_restart = 1; ctl_seq_run = 1;
         rec_begin();
     } else if (rec != REC_ON)
         return;
-    else if (on)
+    else if (on && !early)
         s0 = ctl_seq_restart ? 0u : rec_where(t, &nudge);
     if (on) {
         step_t *st = seq_step(t, s0);
@@ -2342,7 +2366,7 @@ static void app_main(void)
         if (b & (1u << BTN_PLAY)) {             /* start from step 1 / stop (a take ends with it) */
             if (ctl_seq_run) { ctl_seq_run = 0; rec = REC_OFF; rec_wait = 0; }   /* (the stop ends REC, armed too: the pads start / stop again) */
             else {
-                if (rec == REC_READY) { rec = REC_ON; undo_save(); ctl_count = set.click % NCLICK == CLICK_COUNT; }
+                if (rec == REC_READY) { rec_begin(); ctl_count = set.click % NCLICK == CLICK_COUNT; }
                 ctl_seq_restart = 1; ctl_seq_run = 1;
             }
             dirty_tags = dirty_steps = 1;
@@ -2372,11 +2396,7 @@ static void app_main(void)
         }
         if (mem_arm && fm1_ms - mem_arm_t > 3000u) { mem_arm = 0; dirty_page = dirty_steps = 1; }
         fx_sync();
-        if (rec_wait) {                         /* REC waits for a track's bar: there it is */
-            uint32_t w = rec_wait - 1u;
-            if (rec != REC_ON || seq_trk != w) rec_wait = 0;
-            else if (ctl_trk_on >> w & 1u && !(trk_pending() >> w & 1u)) { rec_wait = 0; memset(rec_open, 0, sizeof rec_open); dirty_steps = dirty_tags = 1; }
-        }
+        rec_wait_check();
         if (req_page) { np = req_page - 1u; req_page = 0; if (np == page) dirty_page = dirty_steps = dirty_tags = 1; }
         if (np != page) {
             if (layer_lock) { layer = L_NONE; layer_lock = 0; }
