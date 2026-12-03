@@ -61,7 +61,9 @@ static struct {
     uint8_t m_vol, m_dj, m_drive, m_comp, m_ok; /* MASTER: volume (100 = unity), DJ filter (64 = off, below LP, above
                                                    HP), drive, compressor; ok: M_OK */
     uint8_t link, link_ok;                      /* (3.4) VIBE LINK: 0 off, 1 on, 2 control – obv_link.h; ok: LINK_OK */
+    uint8_t sc_key, sc_scale, sc_chord, sc_tun, sc_ok;   /* (3.6) the SCALE page: KEY 0..11, SCALE, CHORD, TUNING – obv_scale.h; ok: SC_OK */
 } set;
+#define SET_SIZE_35 ((uint32_t)((uint8_t *)&set.sc_key - (uint8_t *)&set))   /* (3.5's settings: the same, without the SCALE page) */
 #define MIDI_OUT_CH (set.midi_ch ? (set.midi_ch - 1u + seq_trk % NTRK) & 15u : 0u)   /* the keys go out on the track's MIDI channel (OMNI: 1) */
 #define RQT_OK 0xA5u
 static const char *const LK_NAME[3] = {"LINK OFF", "LINK ON", "LINK CONTROL"};   /* (3.4) VIBE LINK, obv_link.h */
@@ -258,6 +260,7 @@ static void play_note(uint32_t on, uint32_t note, uint32_t vel)
     if (on) note_part[note] = (uint8_t)(seq_trk % NTRK);
     note_event_p(note_part[note], on, note, vel);
 }
+#include "obv_scale.h"                         /* (3.6) KEY, SCALE, CHORD, TUNING */
 static int rec_keys(void) { return !ed_patch(P_ARP_MODE)->v[P_ARP_MODE]; }   /* (feeding an arp: its notes are recorded) */
 
 /* ---- the mixer: the settings (saved) into the engine; mute and solo as one mask of silent tracks */
@@ -926,6 +929,13 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
             else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
+        } else if (page == PG_SCALE && !layer && !SMK_PAD_HELD) {   /* (3.6) KEY, SCALE, CHORD, TUNING: obv_scale.h */
+            k[i].label = SCP_LABEL[i];
+            k[i].present = 1;
+            if (i == 0) { scat(k[i].value, SC_NOTE[set.sc_key % 12u]); k[i].v = set.sc_key % 12u; k[i].max = 11; }
+            else if (i == 1) { scat(k[i].value, SC_NAME[set.sc_scale % NSCALE]); k[i].v = set.sc_scale % NSCALE; k[i].max = NSCALE - 1; }
+            else if (i == 2) { scat(k[i].value, CH_NAME[set.sc_chord % NCHORD]); k[i].v = set.sc_chord % NCHORD; k[i].max = NCHORD - 1; }
+            else { scat(k[i].value, TU_NAME[set.sc_tun % NTUNING]); k[i].v = set.sc_tun % NTUNING; k[i].max = NTUNING - 1; }
         } else if (layer == L_EDIT || layer == L_FX || layer == L_GLO || layer == L_SAVE) {
             layer_knob(&k[i], i);
         } else if (seq_shown()) {
@@ -958,7 +968,9 @@ static void draw_page(void)
         {
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
             cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : 0);
+            static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
+            scale_title(sct);
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : 0);
         }
     }
 }
@@ -1847,8 +1859,9 @@ static volatile uint32_t clk_n, clk_t0, clk_last, ext_clk;   /* (midi_rt, in TIM
 static uint8_t held_key[27], key_step[27];
 static int notes_shown(void) { return seq_shown() || rec; }   /* the only screens a note changes */
 
-/* a note from the keys or MIDI on the chosen track: it sounds, REC takes it, the sequencer's views use it */
-static void note_in(uint32_t on, uint32_t note, uint32_t vel)
+/* a note from the keys or MIDI on the chosen track (or one of its chord's, obv_scale.h): it sounds, REC takes it, the
+ * sequencer's views use it */
+static void note_in1(uint32_t on, uint32_t note, uint32_t vel)
 {
     uint32_t t;
     note &= 127u;
@@ -1998,7 +2011,7 @@ static void midi_in(uint32_t notes_only)
         else if (kind == 0xB0u) {
             if (d1 == 7u) ctl_cc7 = d2;
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
-            else if (d1 == 120u || d1 == 123u) ctl_panic = 1;
+            else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; chord_clear(); }
             else if (cc_map[d1]) {
                 uint32_t p = cc_map[d1] - 1u;
                 set_param(p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
@@ -2123,7 +2136,7 @@ static void app_main(void)
                 psect[n].tag = PS_TAG;
             }
         set.version = 0;
-        if (settings_load(&set, sizeof set) || set.version != SET_VERSION) {
+        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
             set_v3_t o3;
             memset(&set, 0, sizeof set);
@@ -2162,6 +2175,8 @@ static void app_main(void)
     if (set.dv_ok != DV_OK) { uint32_t t; for (t = 0; t < NTRK; t++) set.mix_drv[t] = 0; set.dv_type = DV_OVERDRIVE; set.dv_amt = 60; set.dv_tone = 90; set.dv_mix = 127; set.dv_ok = DV_OK; }
     if (set.m_ok != M_OK) { set.m_vol = 100; set.m_dj = 64; set.m_drive = 0; set.m_comp = 0; set.m_ok = M_OK; }
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
+    if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
+    tun_apply();
     if (set.prog >= NPROG) set.prog = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
     if (set.oct < -2 || set.oct > 2) set.oct = 0;
@@ -2262,7 +2277,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : PG_GLOBAL;
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : PG_GLOBAL;   /* (3.6: SCALE) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -2440,6 +2455,9 @@ static void app_main(void)
                 else if (k == 2) set.midi_ch = (uint8_t)clampi(set.midi_ch + e, 0, 16);
                 else { set.tune = (int8_t)clampi(set.tune + e, -50, 50); ctl_tune8 = set.tune * 256 / 100; }
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_SCALE && !layer && !SMK_PAD_HELD) {   /* (3.6) */
+                scale_turn(k, e);
+                set_dirty = 1; set_t = fm1_ms;
             } else if (is_seq_page(page) && !layer && step_held < 0) {   /* the full-screen sequencer's view */
                 seq_view_turn(k, e);
                 dirty_steps = 1;
@@ -2536,7 +2554,7 @@ static void app_main(void)
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
-        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_GLOBAL);
+        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SCALE);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot);
 #if BOARD_SMK37
         smk_leds();                             /* the step pads, FADER BANK, < > */

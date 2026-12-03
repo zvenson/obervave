@@ -73,6 +73,11 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
   The click (set.click, the old pad byte: OFF / REC / ON / COUNT-IN, GLOBAL page KNOB 2; the CPU time moved to that
   page's title): a 6 ms square after the effects, 2.4 kHz on beat 1, 1.6 kHz else (obv_engine.h); COUNT-IN: REC
   armed + PLAY counts a bar (ctl_count, the tracks start after it, notes in it only sound).
+- SCALE page (`obv_scale.h`, 2026-12-03, GLO: GLOBAL → OUTPUT → SCALE, as the VIBE's o3_scale.h): KEY, SCALE, CHORD
+  (every note from keys / MIDI a chord: `note_in` expands, `note_in1` is the old one note; `ch_of` / `ch_cnt` so shared
+  notes and a CHORD change mid-note release right), TUNING (microtonal: `tun16[128]` in obv_engine.h, Q16 offsets, read
+  by `NOTE16()` where a voice's pitch is set; EQUAL JUST PYTHAG MEANTONE WERCKM RAST from KEY, 19/24/31-EDO). settings
+  grew (`sc_*` at the end; a 3.5 sector loads by `SET_SIZE_35`). tests/scale_chord.txt.
 - Effects (`obv_fx.h`): all lines int16 in `.pool` (274 KB used of 336). Chorus: one line, two taps a quarter turn
   apart, 4-point Hermite reads. Delay: two 743 ms lines, ping-pong, time in note values of the tempo (1/16 .. 1/2,
   dotted, triplet), the read position slews like a tape when the time changes, a one-pole in the feedback (TONE).

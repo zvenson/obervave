@@ -3,6 +3,20 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.6 – coming (not yet on the device)
+
+- **Every note a chord:** GLO now has a third page, SCALE (GLOBAL → OUTPUT → SCALE), as on the VIBE FM: KEY, SCALE
+  (major, minor, dorian, phrygian, mixolydian, harmonic minor, penta major / minor, blues), CHORD and TUNING.
+  CHORD makes every key and every MIDI note play a chord: SCALE (the triad of the key's scale on that note, so C major
+  gives C Dm Em F G Am Bdim; a note outside the scale takes the scale's note below), SCALE 7 (its seventh chord),
+  MAJOR, MINOR, SUS4 or POWER. The chord goes in as notes struck together, so the arpeggiator arpeggiates it and REC
+  and step entry write the whole chord.
+- **Microtonal tunings** (asked for by a user): TUNING sets the pitch of every key – EQUAL (as always), JUST,
+  PYTHAG, MEANTONE, WERCKM III and RAST (maqam: the third and the seventh a quarter tone flat), all relative to KEY;
+  or 19-EDO, 24-EDO (quarter tones) and 31-EDO, where each key is one step and KEY's note around middle C stays put.
+  The whole synth is tuned, the sequencer and the arp too.
+- The settings from 3.5 are kept.
+
 ## 3.5.5 – 2026-11-27
 
 - **The newer FM-1s' screen:** on the units with the FM-1 / M-VAVE logo under the screen (most with the UC25HQ80 flash,

@@ -70,7 +70,7 @@ Everything from the FM-1 keeps its job, on the SMK button with the same meaning;
 | **CHORD** | ENV | the envelope pages |
 | **NOTE REPEAT** | LFO | the LFO pages |
 | **SCALE** | SEL | with BT held: a random sound |
-| **GLOBE** | GLO | GLOBAL / VOICE / OUTPUT; held: mute, solo, tap tempo |
+| **GLOBE** | GLO | GLOBAL / OUTPUT / SCALE (KEY, SCALE, CHORD, TUNING); held: mute, solo, tap tempo |
 | **BT** | SAVE | twice: save the program; in the sequencer: save the pattern now; held: white keys go to pattern 1-8, black keys copy there |
 | **ARP**, **FX**, **SEQ** | ARP, FX, SEQ | as on the FM-1 (SEQ tapped: the full-screen sequencer, K5 the step cursor, see the [README](README.md#the-sequencer); held: the keys are steps) |
 | **SEQ PLAY**, **SEQ REC** | PLAY, REC | start / stop; record (held 2 s: clear the track) |

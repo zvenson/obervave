@@ -1,0 +1,49 @@
+# (3.6) the SCALE page (GLO tapped three times: GLOBAL, OUTPUT, SCALE): KEY, SCALE, CHORD, TUNING; INIT sound
+# (FM-1 ids: btn 7 GLO; enc 2-5 K1-K4, one step a turn; keys bit 7 = C4, 9 = D4, 11 = E4, 12 = F4, 14 = G4)
+2900 midi 0xC0 70 0
+3000 btn 7
+3300 btn 7
+3600 btn 7
+3900 shot
+# CHORD SCALE: C4 = C E G, D4 = D F A (C major)
+4000 enc 4 1
+4300 keys 0x80
+4900 keys 0
+5000 keys 0x200
+5400 shot
+5600 keys 0
+# CHORD MAJOR, D4 = D F# A
+5800 enc 4 1
+5900 enc 4 1
+6100 keys 0x200
+6700 keys 0
+# CHORD OFF, TUNING 24-EDO: C4 C#4 D4 D#4 E4 a quarter tone apart each
+6800 enc 4 -1
+6850 enc 4 -1
+6900 enc 4 -1
+7000 enc 5 1
+7010 enc 5 1
+7020 enc 5 1
+7030 enc 5 1
+7040 enc 5 1
+7050 enc 5 1
+7060 enc 5 1
+7300 shot
+7400 keys 0x80
+7900 keys 0x100
+8400 keys 0x200
+8900 keys 0x400
+9400 keys 0x800
+9900 keys 0
+# TUNING JUST, CHORD SCALE: C E G with a pure third
+10000 enc 5 -1
+10010 enc 5 -1
+10020 enc 5 -1
+10030 enc 5 -1
+10040 enc 5 -1
+10050 enc 5 -1
+10100 enc 4 1
+10300 keys 0x80
+11300 keys 0
+11400 shot
+11800 end

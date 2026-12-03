@@ -82,6 +82,8 @@ static volatile uint32_t ctl_sustain, ctl_hold, ctl_cc7 = 127;   /* ctl_hold: bi
 static volatile int32_t ctl_vib;                /* the SMK-37's mod wheel 0..127: a vibrato from the LFO, up to +-1/2 semitone */
 #endif
 static volatile int32_t ctl_tune8;              /* global tune, Q8 semitones */
+static int32_t tun16[128];                      /* (3.6) TUNING: each key's offset from 12-TET, Q16 semitones (obv_scale.h fills it) */
+#define NOTE16(n) (((int32_t)(n) << 16) + tun16[(n) & 127u])
 static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;   /* MIDI clock: frames per quarter, 0 = none */
 static volatile uint32_t ctl_ext_lock, ctl_ext_beats;   /* the transport came from the clock's START (its phase is locked
                                                  * on), and the master's quarters counted since (24 clocks each) */
@@ -146,7 +148,7 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     v->gate = 1;
     v->seq = ++vseq;
     v->det8 = det8;
-    v->target16 = (int32_t)note << 16;
+    v->target16 = NOTE16(note);
     v->pitch16 = pv[P_GLIDE] ? pt[part].last_pitch16 : v->target16;
     v->fe.stage = E_ATT;
     v->ae.stage = E_ATT;
@@ -253,7 +255,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
             int32_t pan = n > 1 ? ((int32_t)(128u * i) / (int32_t)(n - 1u) - 64) * spread >> 7 : 0;
             if (legato) {                       /* a key still down: slide, no retrigger */
                 v->note = (uint8_t)note;
-                v->target16 = (int32_t)note << 16;
+                v->target16 = NOTE16(note);
                 if (!pv[P_GLIDE]) v->pitch16 = v->target16;
                 v->det8 = d;
                 v->gate = 1;
@@ -263,7 +265,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
             v->grp = 1;
         }
     }
-    pt[part].last_pitch16 = (int32_t)note << 16;
+    pt[part].last_pitch16 = NOTE16(note);
     if (pv[P_LFO_PHASE] == LP_SYNC && !legato) {
         for (i = 0; i < NV; i++)
             if (vc[i].gate && vc[i].part == part && vc[i].note != note) break;
@@ -284,7 +286,7 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
                 voice_t *w = &vc[grp_v[part][i]];
                 if (w->part != part || !w->grp) continue;   /* (a card another sound took meanwhile) */
                 w->note = held[part][nheld[part] - 1u].note;
-                w->target16 = (int32_t)w->note << 16;
+                w->target16 = NOTE16(w->note);
                 if (!pv[P_GLIDE]) w->pitch16 = w->target16;
             }
             pt[part].last_pitch16 = v0->target16;
