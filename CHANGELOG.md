@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.6.1 – 2026-12-03
+
+- **Recording keeps the first note:** a key pressed a little before the 1 was only heard, not recorded – during the
+  count-in (CLICK = COUNT-IN) and while a track waits for its bar (RECORDS ON THE BAR). Now a key up to a sixteenth
+  (200 ms at most) before the 1 is the 1's note, with its length. Earlier than that it only sounds, as before, so a
+  pickup you mean stays out of the 1.
+- A note right on the bar a track starts recording on could be lost while the screen was drawing. Fixed.
+- Identity `FM-1_9536`; SMK-37 `_9536`.
+
 ## 3.6 – 2026-12-03
 
 - **Every note a chord:** GLO now has a third page, SCALE (GLOBAL → OUTPUT → SCALE), as on the VIBE FM: KEY, SCALE

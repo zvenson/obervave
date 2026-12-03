@@ -132,11 +132,11 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
-**After 3.6, not released (2026-12-03, the user: "fehlt oft der 1. Ton ... immer bissle zu früh"):** a key up to a
+**3.6.1 (2026-12-03, tag v3.6.1, FM-1_9536, SMK-37 _9536; tried by the user on the FM-1: "ja ist besser"; the user: "fehlt oft der 1. Ton ... immer bissle zu früh"):** a key up to a
 sixteenth (200 ms at most) before the 1 a recording starts on (the count-in's last beat, a track's RECORDS ON THE BAR)
 is the 1's note (`rec_early` in obervave.c; before, notes in the count-in only sounded); `rec_wait_check` also from
 rec_note (the main loop's check could be a screen draw late). tests/rec_early.txt. The VIBE edition (o3_seq.h) still
-drops them. Host-tested only.
+drops them.
 
 **3.5.5 (2026-11-27, tag v3.5.5, FM-1_9535, SMK-37 _9535):** the newer FM-1s' screen – M-VAVE's ST7789V register
 values in M-VAVE's order in lcd.c (as Dinghy 0.6.1, after Jake Handy's h1); Dinghy 0.6.1 confirmed on a newer FM-1 by
