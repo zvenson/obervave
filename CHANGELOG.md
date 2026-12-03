@@ -3,7 +3,7 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
-## 3.6 – coming (not yet on the device)
+## 3.6 – 2026-12-03
 
 - **Every note a chord:** GLO now has a third page, SCALE (GLOBAL → OUTPUT → SCALE), as on the VIBE FM: KEY, SCALE
   (major, minor, dorian, phrygian, mixolydian, harmonic minor, penta major / minor, blues), CHORD and TUNING.
@@ -16,6 +16,9 @@ OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. 
   or 19-EDO, 24-EDO (quarter tones) and 31-EDO, where each key is one step and KEY's note around middle C stays put.
   The whole synth is tuned, the sequencer and the arp too.
 - The settings from 3.5 are kept.
+- The same on OberVave for the VIBE FM (F6 → SCALE): PLAY becomes CHORD and works for every note (MIDI, K1–K6, the
+  pads), TUNING is new there too; PADS moved to ENTER on that page.
+- Identity `FM-1_9536`; SMK-37 `_9536`.
 
 ## 3.5.5 – 2026-11-27
 
