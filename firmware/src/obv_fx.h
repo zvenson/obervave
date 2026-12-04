@@ -182,6 +182,58 @@ enum { DV_OVERDRIVE, DV_DIST, DV_FUZZ, DV_CRUSH, NDV };
 static volatile uint8_t ctl_dv_type, ctl_dv_amt = 60, ctl_dv_tone = 90, ctl_dv_mix = 127;
 static int32_t dv_lp, dv_hold;                  /* Q15 */
 static uint32_t dv_n;
+/* ---- (3.8) the reverb on the second core. It runs while core 0 renders the voices, so it works on the send of the
+ * half before: its sound comes one audio half (5.8 ms) later, which is taken off PRE-DLY where that is long enough
+ * (7 and up: exactly as before; below: up to 5.8 ms more pre-delay). Core 0 hands the job over at the start of a
+ * half (rev_split_start) and waits for it where the effects are mixed (fx_process); only the job touches the
+ * reverb's lines and state meanwhile. No second core (the SMK-37, the host, or it did not answer): as before, in
+ * line, no delay. OBV_C1SIM=1 runs the split on the host (the job at once), for the tests. */
+#if !defined(OBV_HOST) && FELUCCA_CPU1
+#define C1_OK() (cpu1_state == CPU1_OK)
+#define C1_RUN(fn, a) fm1_cpu1_run(fn, a)
+#define C1_WAIT() fm1_cpu1_wait()
+#define C1_LOST() (cpu1_state = CPU1_FAILED)    /* (fm1_cpu1_wait held it: one core from here on) */
+#else
+#ifdef OBV_HOST
+#define C1_SIM_ASK() (getenv("OBV_C1SIM") != 0)
+#else
+#define C1_SIM_ASK() 0
+#endif
+static int c1_sim = -1;
+#define C1_OK() (c1_sim < 0 ? (c1_sim = C1_SIM_ASK()) : c1_sim)
+#define C1_RUN(fn, a) ((fn)(a), 1)
+#define C1_WAIT() 0
+#define C1_LOST() ((void)0)
+#endif
+#define RVJ_N 256u                              /* an audio half */
+static int32_t rvj_in[RVJ_N] __attribute__((section(".pool"))), rvj_wet[2u * RVJ_N] __attribute__((section(".pool")));
+static uint32_t rvj_mode, rvj_run, rvj_have;    /* this half: split; the job is out; the last half's send is in rvj_in */
+static volatile uint32_t ui_c1_us;              /* how long core 1 worked on the last half (the GLOBAL page) */
+static void rev_job(uint32_t n)                 /* (core 1) */
+{
+    uint32_t i;
+#if !defined(OBV_HOST) && FELUCCA_CPU1
+    uint32_t t0 = fm1_ticks();
+#endif
+    for (i = 0; i < n; i++) {
+        rev_tick(rvj_in[i]);
+        rvj_wet[2u * i] = rv_yl;
+        rvj_wet[2u * i + 1u] = rv_yr;
+    }
+#if !defined(OBV_HOST) && FELUCCA_CPU1
+    ui_c1_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+#endif
+}
+static void rev_split_start(uint32_t n)         /* after fx_block, before the voices */
+{
+    rvj_mode = REV_DIV == 1u && n == RVJ_N && C1_OK();
+    rvj_run = 0;
+    if (!rvj_mode) { rvj_have = 0; return; }
+    rev_pre_n = rev_pre_n > n ? rev_pre_n - n : 1u;   /* (the half it is late: off the pre-delay) */
+    if (rvj_have) rvj_run = (uint32_t)C1_RUN(rev_job, n);
+    rvj_have = 0;
+}
+
 static void drive_process(int32_t *out, const int32_t *vs, uint32_t n)
 {
     uint32_t i, ty = ctl_dv_type % NDV, amt = ctl_dv_amt;
@@ -291,8 +343,13 @@ static void master_process(int32_t *out, uint32_t n)
 
 static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const int32_t *rs, uint32_t n)
 {
-    uint32_t i, do_dly = dly_active != 0, do_rev = rev_active != 0;
+    uint32_t i, do_dly = dly_active != 0, do_rev = rev_active != 0, wet = 0;
     int32_t cm = cho_mix, dm = dly_mix, rm = rev_mix;
+    if (rvj_mode) {                             /* (3.8) the reverb came from core 1: its half is ready, or nearly */
+        if (rvj_run) { if (C1_WAIT() == 0) wet = 1; else C1_LOST(); }
+        if (do_rev) { for (i = 0; i < n; i++) rvj_in[i] = rs[i]; rvj_have = 1; }   /* this half's send: the next job's */
+        do_rev = 0;
+    }
     for (i = 0; i < n; i++) {
         int32_t l = out[2u * i], r = out[2u * i + 1u];
         if (cm) {                               /* two taps a quarter turn apart on one line, around 12 ms */
@@ -332,6 +389,10 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
             l += (rv_yl * rm) >> 8;
             r += (rv_yr * rm) >> 8;
 #endif
+        }
+        if (wet) {
+            l += (rvj_wet[2u * i] * rm) >> 8;
+            r += (rvj_wet[2u * i + 1u] * rm) >> 8;
         }
         out[2u * i] = sat16(l);
         out[2u * i + 1u] = sat16(r);

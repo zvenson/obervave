@@ -324,7 +324,10 @@ static const char *cores_say(void)              /* (3.8) SETUP opened: what the 
     static char b[28];
     static const char HEX[] = "0123456789ABCDEF";
     uint32_t i, n;
-    if (cpu1_state == CPU1_OK) return "2 CORES";
+    if (cpu1_state == CPU1_OK) {                /* and how long the second one worked on the last audio half */
+        b[0] = 0; scat(b, "2 CORES: 2ND "); fmt_u(b + slen(b), ui_c1_us); scat(b, "US");
+        return b;
+    }
     b[0] = 0; scat(b, cpu1_state == CPU1_NOSTART ? "1 CORE: NO START " : "1 CORE: TEST ");
     n = slen(b);
     for (i = 0; i < 8u; i++) b[n + i] = HEX[cpu1_trace_seen >> (28u - 4u * i) & 15u];   /* (how far it came: fm1_cpu1.S) */

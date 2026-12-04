@@ -768,6 +768,7 @@ static void engine_audio(int32_t *out, uint32_t n)
     static int32_t sc_prev;
     static uint32_t sc_i, sc_sub;
     fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
+    rev_split_start(n);                         /* (3.8) the reverb's half goes to the second core, if there is one */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
         for (i = 0; i < 2u * n; i++) bus[p][i] = 0;
