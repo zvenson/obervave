@@ -132,6 +132,21 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
+**3.7 (2026-12-04, tag v3.7, FM-1_9537, SMK-37 _9537; from the GitHub issues, installed on the user's FM-1 first: "denke es passt"):**
+lionel-lints' fixes of PR #33 ported onto 3.6.1 (cherry-picked, his name on them): `engine_quiet` also wants the output
+under ~-60 dBFS for 300 ms (obv_fx.h `eng_loud_ms`: a save fell into reverb tails, #18), each note source keeps the
+track its note began on (`play_note(.., part)`, `held_part`, `midi_part[16][128]`, obv_scale.h's chords count per track:
+`ch_cnt[NTRK][128]`, `ch_pt`), `master_gain.h` (MASTER glides), `cpu_meter.h` (GLOBAL: the slowest half of 2 s, "!N"
+late ones), tests/fuzz_ui.py + fuzz_notes.py + hang_test.py (ASan/UBSan; they found pat_save_to's msg[24] 2 short).
+New: the SETUP page (`PG_SETUP`, GLO's fourth): SYNC (`set.sync_int` 0 AUTO 1 INT 2 USB 3 TRS; midi_uart.c's hook
+passes `b | 0x100`), CLK OUT (obv_seq.h `ck_put` / `ck_tick`: 24 clocks a beat placed to the block with a due time,
+handed to the USB ring by the 10 kHz timer – `APP_TICK_HOOK` in platform.c, `clk_tick`; `midi_send_busy` keeps the
+timer off the ring while the main loop writes it; USB only, there is no UART TX), WHEEL (CC 1's destination,
+`WHEEL_P`), LIGHTS (the HAL's `fm1_led_bg` layer, FM-1 only), the title = APP_VER + battery (fm1_adc ch3, sloopDX's
+thresholds). MEMORY's SOUND: KNOB 3 / 4 edit the name (`name_turn`). Settings grew (`SET_SIZE_36`, `su_ok`).
+Not taken: PR #40 (poly aftertouch as the note's level: a light touch nearly mutes), #1 / #35 (SMK panel).
+tests/setup_page.txt, clock_out_test.py, memory_name.txt. RAM 84.9 KB (SMK 88.0).
+
 **3.6.1 (2026-12-03, tag v3.6.1, FM-1_9536, SMK-37 _9536; tried by the user on the FM-1: "ja ist besser"; the user: "fehlt oft der 1. Ton ... immer bissle zu früh"):** a key up to a
 sixteenth (200 ms at most) before the 1 a recording starts on (the count-in's last beat, a track's RECORDS ON THE BAR)
 is the 1's note (`rec_early` in obervave.c; before, notes in the count-in only sounded); `rec_wait_check` also from

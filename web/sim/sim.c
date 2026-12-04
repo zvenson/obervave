@@ -28,6 +28,7 @@ int memcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 #define printf(...) ((void)0)                   /* (host.c's log lines: nowhere to go) */
+#define fprintf(...) ((void)0)                  /* (and the save log of tests/quiet_save_test.py) */
 static char *getenv(const char *n) { (void)n; return 0; }   /* (host.c's test switches: none in the browser) */
 
 #include "../../firmware/src/obervave.c"
