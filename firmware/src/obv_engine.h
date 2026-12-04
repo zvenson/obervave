@@ -602,7 +602,7 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     d = pv[P_LFO_PWM]; g->lfo_pwd = (d * d) >> 7;
     g->lfo_ad = pv[P_LFO_AMP];
     g->wheel_q = pv[P_MOD_DEPTH];               /* the knob and the mod wheel (CC 1) are the same value */
-    d = ((ctl_bend * pv[P_BEND] * 256) >> 13) << 8;   /* (MIDI bends come every few ms, often 7-bit; the SMK's wheel
+    d = ((ctl_bend * pv[P_BEND] * 256) >> 13) * 256;   /* (MIDI bends come every few ms, often 7-bit; the SMK's wheel
                                                  * has ~100 positions a side: unslewed each one is a step) */
     g->bend_sm += (d - g->bend_sm) >> 4;        /* tau = 16 blocks = 5.8 ms */
     if (g->bend_sm - d < 16 && d - g->bend_sm < 16) g->bend_sm = d;

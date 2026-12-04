@@ -1397,7 +1397,7 @@ static void pat_go(uint32_t n) { pat_go_x(n, 0); }
  * sound); until then it waits in pat_old, and a LOAD of n takes it from there */
 static void pat_save_to(uint32_t n)
 {
-    static char msg[24];
+    static char msg[32];                       /* ("SAVED: WRITES AT THE STOP" is 25 and its 0: 24 wrote past it, found by tests/fuzz_ui.py) */
     uint32_t t;
     n %= NPAT;
     if (pend_slot && pend_slot != n + 1u) { say("STOP ONCE: A SAVE WAITS"); return; }
