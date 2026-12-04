@@ -19,6 +19,10 @@ static void app_idle(void);
 #include <stdint.h>
 static void midi_rt(uint32_t st);
 #define MIDI_RT_HOOK(st) midi_rt(st)            /* (usb.c, midi_uart.c: clock and transport as they arrive) */
+#ifndef OBV_HOST
+static void clk_tick(uint32_t now);
+#define APP_TICK_HOOK(t) clk_tick(t)            /* (platform.c's 10 kHz timer: the MIDI clock out leaves on time) */
+#endif
 #define LCD_MIRROR 1                            /* (lcd.c: what is painted also goes to FM-1 Mirror – obv_mirror.h) */
 #include "platform.c"
 #include "obv_mirror.h"
@@ -36,6 +40,7 @@ static void app_audio(int32_t *out, uint32_t n)
 {
 #ifndef OBV_HOST
     uint32_t t0 = fm1_ticks();
+    ck_t0 = t0;
 #endif
     engine_audio(out, n);
 #ifndef OBV_HOST
@@ -66,7 +71,13 @@ static struct {
                                                    HP), drive, compressor; ok: M_OK */
     uint8_t link, link_ok;                      /* (3.4) VIBE LINK: 0 off, 1 on, 2 control – obv_link.h; ok: LINK_OK */
     uint8_t sc_key, sc_scale, sc_chord, sc_tun, sc_ok;   /* (3.6) the SCALE page: KEY 0..11, SCALE, CHORD, TUNING – obv_scale.h; ok: SC_OK */
+    uint8_t clk_out, wheel, lights, su_ok;      /* (3.7) the SETUP page: MIDI clock out, the mod wheel's (CC 1) destination,
+                                                 * the panel's backlight 0..3; ok: SU_OK. (SYNC is sync_int: 0 AUTO, 1
+                                                 * INTERNAL, 2 USB, 3 TRS) */
 } set;
+#define SET_SIZE_36 ((uint32_t)((uint8_t *)&set.clk_out - (uint8_t *)&set))   /* (3.6's settings: without the SETUP page) */
+#define SU_OK 0x37u
+#define NSYNC 4u
 #define SET_SIZE_35 ((uint32_t)((uint8_t *)&set.sc_key - (uint8_t *)&set))   /* (3.5's settings: the same, without the SCALE page) */
 #define MIDI_OUT_CH (set.midi_ch ? (set.midi_ch - 1u + seq_trk % NTRK) & 15u : 0u)   /* the keys go out on the track's MIDI channel (OMNI: 1) */
 #define RQT_OK 0xA5u
@@ -267,6 +278,57 @@ static void play_note(uint32_t on, uint32_t note, uint32_t vel, uint32_t part)
     note_event_p(part % NTRK, on, note & 127u, vel);
 }
 #include "obv_scale.h"                         /* (3.6) KEY, SCALE, CHORD, TUNING */
+
+/* ---- (3.7) the SETUP page (GLO: GLOBAL, OUTPUT, SCALE, SETUP): SYNC, CLOCK OUT, WHEEL, LIGHTS; its title: the version
+ * and the battery. All asked for on GitHub (#27, #31, #34, #21 / #9, #16) */
+static const char *const SYNC_TAG[NSYNC] = {" AUTO", " INT", " USB", " TRS"};
+static const char *const SYNC_SAY[NSYNC] = {"SYNC AUTO: A MIDI CLOCK LEADS", "SYNC INTERNAL", "SYNC USB: ITS CLOCK LEADS", "SYNC TRS: ITS CLOCK LEADS"};
+#define NWHEEL 5u                               /* the mod wheel (CC 1): the LFO's depth as before, or a parameter */
+static const char *const WHEEL_NAME[NWHEEL] = {"LFO", "CUTOFF", "RESO", "ENV AMT", "LFO RATE"};
+static const uint8_t WHEEL_P[NWHEEL] = {P_MOD_DEPTH, P_CUTOFF, P_RESO, P_FENV_AMT, P_LFO_RATE};
+#define NLIGHTS 4u                              /* the backlight: every button and key glows, the lit ones stay brighter */
+static const char *const LIGHTS_NAME[NLIGHTS] = {"OFF", "LOW", "MID", "HIGH"};
+static volatile uint32_t clk_n;                 /* (defined below, with midi_rt's others) */
+static void sync_set(uint32_t m)
+{
+    set.sync_int = (uint8_t)(m % NSYNC); set_dirty = 1; set_t = fm1_ms;
+    ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0;   /* (the tempo is measured again, by the one that leads now) */
+}
+static void setup_apply(void)
+{
+    ctl_clk_out = set.clk_out != 0;
+#if !defined(OBV_HOST) && !BOARD_SMK37
+    {
+        static const uint16_t NS[NLIGHTS] = {0u, 1000u, 2000u, 4000u};   /* (a lit LED ~95 us a frame; 4000 = the glow's) */
+        uint32_t c;
+        for (c = 0; c < FM1_NCOL; c++) fm1_led_bg[c] = 0x1Eu;   /* rows 1..4: every LED there is */
+        fm1_led_bg_ns = NS[set.lights % NLIGHTS];
+    }
+#endif
+}
+static const char *setup_title(void)            /* "V3.7 BAT 2/3" (the battery: sloopDX's thresholds on the divider) */
+{
+    static char b[24];
+    b[0] = 0; scat(b, "V"); scat(b, APP_VER);
+#if !defined(OBV_HOST) && !BOARD_SMK37
+    {
+        int32_t a = fm1_adc_read(FM1_ADC_BATT);
+        if (a >= 0 && slen(b) < 10u) { scat(b, " BAT "); fmt_u(b + slen(b), a >= 591 ? 3u : a >= 561 ? 2u : a >= 531 ? 1u : 0u); scat(b, "/3"); }
+    }
+#endif
+    return b;
+}
+#ifndef OBV_HOST
+static void clk_tick(uint32_t now)              /* the 10 kHz timer: the clocks that are due go out (ck_put, obv_seq.h) */
+{
+    while (ck_r != ck_w && !midi_send_busy && (int32_t)(now - ck_q[ck_r % CKQ].due) >= 0) {
+        midi_out_event(0xFu | ck_q[ck_r % CKQ].st << 8);
+        ck_r++;
+    }
+}
+#else
+static void clk_host(void) { while (ck_r != ck_w) { midi_send(ck_q[ck_r % CKQ].st, 0, 0); ck_r++; } }   /* (the host: printed) */
+#endif
 static int rec_keys(void) { return !ed_patch(P_ARP_MODE)->v[P_ARP_MODE]; }   /* (feeding an arp: its notes are recorded) */
 
 /* ---- the mixer: the settings (saved) into the engine; mute and solo as one mask of silent tracks */
@@ -970,6 +1032,14 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, SC_NAME[set.sc_scale % NSCALE]); k[i].v = set.sc_scale % NSCALE; k[i].max = NSCALE - 1; }
             else if (i == 2) { scat(k[i].value, CH_NAME[set.sc_chord % NCHORD]); k[i].v = set.sc_chord % NCHORD; k[i].max = NCHORD - 1; }
             else { scat(k[i].value, TU_NAME[set.sc_tun % NTUNING]); k[i].v = set.sc_tun % NTUNING; k[i].max = NTUNING - 1; }
+        } else if (page == PG_SETUP && !layer && !SMK_PAD_HELD) {   /* (3.7) SYNC, CLOCK OUT, WHEEL, LIGHTS */
+            static const char *const SL[4] = {"SYNC", "CLK OUT", "WHEEL", "LIGHTS"};
+            k[i].label = SL[i];
+            k[i].present = !(BOARD_SMK37 && i == 3);   /* (the backlight: the FM-1's panel) */
+            if (i == 0) { scat(k[i].value, SYNC_TAG[set.sync_int % NSYNC] + 1); k[i].v = set.sync_int % NSYNC; k[i].max = NSYNC - 1; }
+            else if (i == 1) { scat(k[i].value, set.clk_out ? "ON" : "OFF"); k[i].v = set.clk_out != 0; k[i].max = 1; }
+            else if (i == 2) { scat(k[i].value, WHEEL_NAME[set.wheel % NWHEEL]); k[i].v = set.wheel % NWHEEL; k[i].max = NWHEEL - 1; }
+            else { scat(k[i].value, LIGHTS_NAME[set.lights % NLIGHTS]); k[i].v = set.lights % NLIGHTS; k[i].max = NLIGHTS - 1; }
         } else if (layer == L_EDIT || layer == L_FX || layer == L_GLO || layer == L_SAVE) {
             layer_knob(&k[i], i);
         } else if (seq_shown()) {
@@ -1003,10 +1073,10 @@ static void draw_page(void)
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5805 us), SYNC */
             cpu[0] = 0; fmt_u(cpu, cpu_m.peak);   /* the slowest half of the last 2 s; "!N": N halves too late (crackles), 9 = 9+ */
             if (cpu_m.over) { scat(cpu, "!"); fmt_u(cpu + slen(cpu), cpu_m.over > 9u ? 9u : cpu_m.over); } else scat(cpu, "us");
-            scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO");
+            scat(cpu, set.sync_int % NSYNC == 1u ? " INT" : ctl_ext_quarter ? " CLK" : SYNC_TAG[set.sync_int % NSYNC]);
             static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
             scale_title(sct);
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : 0);
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : page == PG_SETUP && !layer ? setup_title() : 0);
         }
     }
 }
@@ -1978,7 +2048,9 @@ static void keys_in(uint32_t notes_only)
  * the beats and the master's phase with it: a page change lost the sync (issue: "browsing through pages") */
 static void midi_rt(uint32_t st)
 {
-    if (set.sync_int) return;               /* (SYNC INTERNAL) */
+    uint32_t trs = st >> 8, m = set.sync_int % NSYNC;   /* (+0x100: from the TRS jack, midi_uart.c) */
+    st &= 0xFFu;
+    if (m == 1u || (m == 2u && trs) || (m == 3u && !trs)) return;   /* SYNC INTERNAL; USB / TRS: only that one leads */
     if (st == 0xF8u) {                      /* clock: 24 per quarter. The tempo from 4 quarters (96 clocks) in rendered
                                              * frames, rounded to 48 as our own (quarter_len); taken only when it moves
                                              * by more than 0.3 %: the clock's jitter must not wobble the steps */
@@ -2020,7 +2092,7 @@ static void midi_in(uint32_t notes_only)
             break;
         }
         ch = (st & 15u) + 1u; kind = st & 0xF0u;
-        if (set.sync_int && (st == 0xF8u || st == 0xFAu || st == 0xFBu || st == 0xFCu)) continue;   /* (SYNC INTERNAL) */
+        if (set.sync_int % NSYNC == 1u && (st == 0xF8u || st == 0xFAu || st == 0xFBu || st == 0xFCu)) continue;   /* (SYNC INTERNAL) */
         if (st == 0xF8u) continue;          /* (counted as it came in: midi_rt) */
         if (st == 0xFAu || st == 0xFBu || st == 0xFCu) { dirty_tags = dirty_steps = 1; continue; }
         if (st >= 0xF0u) continue;
@@ -2030,7 +2102,7 @@ static void midi_in(uint32_t notes_only)
             else if (kind == 0x80u || kind == 0x90u) note_event_p(t, 0, d1, 0);
             else if (kind == 0xC0u && d1 < NPROG) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
             else if (kind == 0xB0u && cc_map[d1]) {
-                uint32_t p = cc_map[d1] - 1u;
+                uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;
                 if (!is_a_only(p)) set_param_in(&live_p[t], p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
                 dirty_page = dirty_hdr = 1;
             }
@@ -2053,7 +2125,7 @@ static void midi_in(uint32_t notes_only)
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
             else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; chord_clear(); }
             else if (cc_map[d1]) {
-                uint32_t p = cc_map[d1] - 1u;
+                uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;   /* (3.7: the wheel's destination) */
                 set_param(p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
                 auto_rec(p);
                 if (p == P_CUTOFF) cut_shown_t = fm1_ms + 1u;
@@ -2176,7 +2248,7 @@ static void app_main(void)
                 psect[n].tag = PS_TAG;
             }
         set.version = 0;
-        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
+        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
             set_v3_t o3;
             memset(&set, 0, sizeof set);
@@ -2216,6 +2288,8 @@ static void app_main(void)
     if (set.m_ok != M_OK) { set.m_vol = 100; set.m_dj = 64; set.m_drive = 0; set.m_comp = 0; set.m_ok = M_OK; }
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
+    if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
+    setup_apply();
     tun_apply();
     if (set.prog >= NPROG) set.prog = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
@@ -2248,6 +2322,9 @@ static void app_main(void)
         }
         if (backup_poll()) { platform_poll(); continue; }   /* (3.5) a restore from the backup page: nothing else runs */
         platform_poll();
+#ifdef OBV_HOST
+        clk_host();
+#endif
         if (set.link == 2u) { link_control(); continue; }   /* (3.4) VIBE LINK CONTROL: the panel is the VIBE's */
 
         keys_in(0);
@@ -2287,9 +2364,8 @@ static void app_main(void)
         }
         if (b & (1u << BTN_SEL) && page == PG_OUTPUT && !layer) { link_set(set.link + 1u); dirty_page = 1; }   /* (3.4) OUTPUT: SELECT pressed = VIBE LINK off > on > control */
         if (b & (1u << BTN_SEL) && page == PG_GLOBAL && !layer) {   /* GLOBAL: SELECT pressed = SYNC AUTO / INTERNAL */
-            set.sync_int = !set.sync_int; set_dirty = 1; set_t = fm1_ms;
-            if (set.sync_int) { ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0; }
-            say(set.sync_int ? "SYNC INTERNAL" : "SYNC AUTO: A MIDI CLOCK LEADS");
+            sync_set((set.sync_int % NSYNC + 1u) % NSYNC);
+            say(SYNC_SAY[set.sync_int % NSYNC]);
             dirty_page = 1;
         }
         {
@@ -2317,7 +2393,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : PG_GLOBAL;   /* (3.6: SCALE) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -2494,6 +2570,14 @@ static void app_main(void)
             } else if (page == PG_SCALE && !layer && !SMK_PAD_HELD) {   /* (3.6) */
                 scale_turn(k, e);
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_SETUP && !layer && !SMK_PAD_HELD) {   /* (3.7) */
+                int32_t d = e > 0 ? 1 : -1;
+                if (k == 0) sync_set((uint32_t)clampi((int32_t)(set.sync_int % NSYNC) + d, 0, NSYNC - 1));
+                else if (k == 1) set.clk_out = (uint8_t)(d > 0);
+                else if (k == 2) set.wheel = (uint8_t)clampi((int32_t)(set.wheel % NWHEEL) + d, 0, NWHEEL - 1);
+                else set.lights = (uint8_t)clampi((int32_t)(set.lights % NLIGHTS) + d, 0, NLIGHTS - 1);
+                setup_apply();
+                set_dirty = 1; set_t = fm1_ms;
             } else if (is_seq_page(page) && !layer && step_held < 0) {   /* the full-screen sequencer's view */
                 seq_view_turn(k, e);
                 dirty_steps = 1;
@@ -2590,7 +2674,7 @@ static void app_main(void)
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
-        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SCALE);
+        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SETUP);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot);
 #if BOARD_SMK37
         smk_leds();                             /* the step pads, FADER BANK, < > */

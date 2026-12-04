@@ -42,7 +42,7 @@ static void um_byte(uint32_t b)
     if (b >= 0xF8u) {                              /* realtime: the state is kept; clock and transport */
 #ifdef MIDI_RT_HOOK
         if (b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu)
-            MIDI_RT_HOOK(b);                       /* (the app takes the timing here, the queue only tells it) */
+            MIDI_RT_HOOK(b | 0x100u);              /* (the app takes the timing here, the queue only tells it; +0x100: the TRS jack) */
 #endif
         if ((b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu) && mi_w - mi_r < MQ) {
             midi_in_q[mi_w % MQ] = 0x1Fu | b << 8; /* (cable 1: from the TRS jack; seq.c mclk_event) */
