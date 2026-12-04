@@ -47,6 +47,12 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 #include "fm1_sys.h"
 #include "fm1_irq.h"
 #include "fm1_guard.h"
+#ifndef FELUCCA_CPU1
+#define FELUCCA_CPU1 (!BOARD_SMK37)             /* (3.8) the second core: the FM-1 (the SMK-37: not tried) */
+#endif
+#if FELUCCA_CPU1
+#include "fm1_cpu1.h"                           /* X0X's HAL (Charles Vestal), after Melodee's (Kerem Kilic); via SLOOP */
+#endif
 #if BOARD_SMK37
 #include "smk_input.h"                          /* keys with velocity, buttons, 8 encoders, LEDs, pads, faders, wheels */
 static void fm1_led_key_glow(uint32_t id, int on) { (void)id; (void)on; }   /* (no key LEDs: the pads glow) */
@@ -496,10 +502,43 @@ static void fm1_fault(const fm1_crash_t *c)
     fm1_reboot();
 }
 
+/* ---- (3.8) the second core: started at power-on, before the audio and the timers (X0X: later it never reaches its
+ * entry), proved with a job; if it does not answer OberVave runs on one core. As SLOOP's cpu1.c (Andre Rezemini) */
+enum { CPU1_OFF, CPU1_NOSTART, CPU1_FAILED, CPU1_OK };   /* not built / did not report in / self-test wrong / running */
+static uint8_t cpu1_state = CPU1_OFF;
+static uint32_t cpu1_trace_seen;                /* fm1_c1_trace after the start: how far core 1 came */
+#if FELUCCA_CPU1
+static volatile uint32_t cpu1_test_out;
+static uint32_t cpu1_lcg(uint32_t x) { uint32_t i; for (i = 0; i < 64u; i++) x = x * 1664525u + 1013904223u; return x; }
+static void cpu1_selftest(uint32_t arg) { cpu1_test_out = cpu1_lcg(arg); }   /* (on core 1, from the flash) */
+static void cpu1_boot(void)
+{
+    fm1_guard_pc_open();                        /* (it boots through the chip's ROM: the PC limits open meanwhile) */
+    if (fm1_cpu1_start() != 0) {
+        cpu1_trace_seen = fm1_c1_trace;
+        fm1_guard_enable(FM1_GUARD_PC);
+        cpu1_state = CPU1_NOSTART;
+        return;
+    }
+    cpu1_trace_seen = fm1_c1_trace;
+    fm1_guard_enable(FM1_GUARD_PC);
+    cpu1_test_out = 0;
+    if (!fm1_cpu1_run(cpu1_selftest, 20261204u) || fm1_cpu1_wait() != 0 || cpu1_test_out != cpu1_lcg(20261204u)) {
+        fm1_cpu1_hold();
+        cpu1_state = CPU1_FAILED;
+        return;
+    }
+    cpu1_state = CPU1_OK;
+}
+#else
+static void cpu1_boot(void) {}
+#endif
+
 void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
     extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
+    extern uint32_t _c1_start[], _c1_end[], _c1_load[];
     uint32_t *s, *d, p3, boot_mode;
     fm1_time_init();
     fm1_reset_reason();
@@ -514,7 +553,8 @@ void fm1_cstart(void)
     for (d = _bss_start; d < _bss_end; d++) *d = 0;
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
-    for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
+    for (s = _rt_load, d = _rt_start; d < _c1_start; s++, d++) *d = *s;
+    for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++) *d = *s;   /* (3.8) the second core's loop */
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
     fm1_boot.p3_rst = (uint8_t)p3;
@@ -535,6 +575,7 @@ void fm1_cstart(void)
     smk_trim_read();                            /* (after fm1_input_init: it sets the defaults first) */
     smk_owner_check();
 #endif
+    cpu1_boot();                                /* (3.8) before the audio and the timers */
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
     usb_start();
 #if FELUCCA_UART

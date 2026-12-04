@@ -19,8 +19,15 @@ MEMORY
 SECTIONS
 {
     .text : { KEEP(*(.text.crt0)) *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
-    .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT AT > XIP
+    .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); } > RAMTEXT AT > XIP
     _rt_load = LOADADDR(.ram_text);
+    /* (3.8) the second core's waiting loop, in RAM so an idle core 1 never fetches from the flash (hal/fm1_cpu1.h,
+     * as SLOOP's app.ld); the guard's RAM code window covers both */
+    .c1_text : { _c1_start = .; KEEP(*(.c1_text*)) . = ALIGN(4); _c1_end = .; } > RAMTEXT AT > XIP
+    _c1_load = LOADADDR(.c1_text);
+    _rt_end = _c1_end;
+    /* its stacks (fm1_cpu1.S .bss.c1stack) in the SRAM after them, outside that window; fm1_cpu1_start fills them */
+    .lowram (NOLOAD) : { . = ALIGN(8); _lr_start = .; *(.bss.c1stack) . = ALIGN(4); _lr_end = .; } > RAMTEXT
     .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
     _data_load = LOADADDR(.data);
     .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); _bss_end = .; } > RAM

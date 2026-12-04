@@ -318,6 +318,22 @@ static const char *setup_title(void)            /* "V3.7 BAT 2/3" (the battery: 
 #endif
     return b;
 }
+static const char *cores_say(void)              /* (3.8) SETUP opened: what the second core did at power-on */
+{
+#if !defined(OBV_HOST) && FELUCCA_CPU1
+    static char b[28];
+    static const char HEX[] = "0123456789ABCDEF";
+    uint32_t i, n;
+    if (cpu1_state == CPU1_OK) return "2 CORES";
+    b[0] = 0; scat(b, cpu1_state == CPU1_NOSTART ? "1 CORE: NO START " : "1 CORE: TEST ");
+    n = slen(b);
+    for (i = 0; i < 8u; i++) b[n + i] = HEX[cpu1_trace_seen >> (28u - 4u * i) & 15u];   /* (how far it came: fm1_cpu1.S) */
+    b[n + 8u] = 0;
+    return b;
+#else
+    return 0;
+#endif
+}
 #ifndef OBV_HOST
 static void clk_tick(uint32_t now)              /* the 10 kHz timer: the clocks that are due go out (ck_put, obv_seq.h) */
 {
@@ -2353,6 +2369,7 @@ static void app_main(void)
 #ifdef OBV_HOST
         clk_host();
 #endif
+        { static uint32_t pg_was; if (page != pg_was) { pg_was = page; if (page == PG_SETUP && cores_say()) say(cores_say()); } }
         if (set.link == 2u) { link_control(); continue; }   /* (3.4) VIBE LINK CONTROL: the panel is the VIBE's */
 
         keys_in(0);
