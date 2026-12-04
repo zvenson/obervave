@@ -74,9 +74,13 @@ static struct {
     uint8_t clk_out, wheel, lights, su_ok;      /* (3.7) the SETUP page: MIDI clock out, the mod wheel's (CC 1) destination,
                                                  * the panel's backlight 0..3; ok: SU_OK. (SYNC is sync_int: 0 AUTO, 1
                                                  * INTERNAL, 2 USB, 3 TRS) */
+    uint8_t at_dest, at_amt, at_ok;             /* (3.8) the AFTERTOUCH page: polyphonic aftertouch's destination (AT_*), its
+                                                 * amount 0..127; ok: AT_OK */
 } set;
+#define SET_SIZE_37 ((uint32_t)((uint8_t *)&set.at_dest - (uint8_t *)&set))   /* (3.7's settings: without the AFTERTOUCH page) */
 #define SET_SIZE_36 ((uint32_t)((uint8_t *)&set.clk_out - (uint8_t *)&set))   /* (3.6's settings: without the SETUP page) */
 #define SU_OK 0x37u
+#define AT_OK 0x38u
 #define NSYNC 4u
 #define SET_SIZE_35 ((uint32_t)((uint8_t *)&set.sc_key - (uint8_t *)&set))   /* (3.5's settings: the same, without the SCALE page) */
 #define MIDI_OUT_CH (set.midi_ch ? (set.midi_ch - 1u + seq_trk % NTRK) & 15u : 0u)   /* the keys go out on the track's MIDI channel (OMNI: 1) */
@@ -294,9 +298,14 @@ static void sync_set(uint32_t m)
     set.sync_int = (uint8_t)(m % NSYNC); set_dirty = 1; set_t = fm1_ms;
     ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0;   /* (the tempo is measured again, by the one that leads now) */
 }
+/* (3.8) the AFTERTOUCH page (GLO's fifth): what a held note's polyphonic aftertouch (MIDI An) moves, and how far. OFF
+ * at first: a keyboard that sends low pressure on a light touch changes nothing until a destination is picked */
+static const char *const AT_NAME[NAT] = {"OFF", "LEVEL", "CUTOFF", "LFO"};
 static void setup_apply(void)
 {
     ctl_clk_out = set.clk_out != 0;
+    ctl_at_dest = set.at_dest % NAT;
+    ctl_at_amt = set.at_amt;
 #if !defined(OBV_HOST) && !BOARD_SMK37
     {
         static const uint16_t NS[NLIGHTS] = {0u, 1000u, 2000u, 4000u};   /* (a lit LED ~95 us a frame; 4000 = the glow's) */
@@ -1040,6 +1049,12 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, set.clk_out ? "ON" : "OFF"); k[i].v = set.clk_out != 0; k[i].max = 1; }
             else if (i == 2) { scat(k[i].value, WHEEL_NAME[set.wheel % NWHEEL]); k[i].v = set.wheel % NWHEEL; k[i].max = NWHEEL - 1; }
             else { scat(k[i].value, LIGHTS_NAME[set.lights % NLIGHTS]); k[i].v = set.lights % NLIGHTS; k[i].max = NLIGHTS - 1; }
+        } else if (page == PG_PRESS && !layer && !SMK_PAD_HELD) {   /* (3.8) DEST, AMOUNT */
+            static const char *const AL[4] = {"DEST", "AMOUNT", "", ""};
+            k[i].label = AL[i];
+            k[i].present = i < 2u;
+            if (i == 0) { scat(k[i].value, AT_NAME[set.at_dest % NAT]); k[i].v = set.at_dest % NAT; k[i].max = NAT - 1; }
+            else if (i == 1) { fmt_u(k[i].value, set.at_amt); k[i].v = set.at_amt; k[i].max = 127; }
         } else if (layer == L_EDIT || layer == L_FX || layer == L_GLO || layer == L_SAVE) {
             layer_knob(&k[i], i);
         } else if (seq_shown()) {
@@ -2128,6 +2143,7 @@ static void midi_in(uint32_t notes_only)
             uint32_t t = ch - set.midi_ch;
             if (kind == 0x90u && d2) note_event_p(t, 1, d1, d2);
             else if (kind == 0x80u || kind == 0x90u) note_event_p(t, 0, d1, 0);
+            else if (kind == 0xA0u) note_event_p(t, 2, d1, d2);   /* (3.8) polyphonic aftertouch */
             else if (kind == 0xC0u && d1 < NPROG) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
             else if (kind == 0xB0u && cc_map[d1]) {
                 uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;
@@ -2146,6 +2162,7 @@ static void midi_in(uint32_t notes_only)
             note_in(0, d1, 0, midi_part[ch - 1u][d1 & 127u]);
             dirty_page |= rec || is_seq_page(page); dirty_steps = 1;
         }
+        else if (kind == 0xA0u) pressure_in(d1, d2, midi_part[ch - 1u][d1 & 127u]);   /* (3.8) polyphonic aftertouch */
         else if (kind == 0xE0u) ctl_bend = (int32_t)(d1 | d2 << 7) - 8192;
         else if (kind == 0xC0u && d1 < NPROG) { trk_load(set.midi_ch ? 0u : seq_trk, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
         else if (kind == 0xB0u) {
@@ -2276,7 +2293,7 @@ static void app_main(void)
                 psect[n].tag = PS_TAG;
             }
         set.version = 0;
-        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
+        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_37) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
             set_v3_t o3;
             memset(&set, 0, sizeof set);
@@ -2317,6 +2334,7 @@ static void app_main(void)
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
     if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
+    if (set.at_ok != AT_OK) { set.at_dest = AT_OFF; set.at_amt = 64; set.at_ok = AT_OK; }   /* (3.8: aftertouch off) */
     setup_apply();
     tun_apply();
     if (set.prog >= NPROG) set.prog = 0;
@@ -2421,7 +2439,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : page == PG_SETUP ? PG_PRESS : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP, 3.8: AFTERTOUCH) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -2606,6 +2624,11 @@ static void app_main(void)
                 else set.lights = (uint8_t)clampi((int32_t)(set.lights % NLIGHTS) + d, 0, NLIGHTS - 1);
                 setup_apply();
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_PRESS && !layer && !SMK_PAD_HELD) {   /* (3.8) */
+                if (k == 0) set.at_dest = (uint8_t)clampi((int32_t)(set.at_dest % NAT) + (e > 0 ? 1 : -1), 0, NAT - 1);
+                else if (k == 1) set.at_amt = (uint8_t)clampi((int32_t)set.at_amt + e, 0, 127);
+                setup_apply();
+                set_dirty = 1; set_t = fm1_ms;
             } else if (is_seq_page(page) && !layer && step_held < 0) {   /* the full-screen sequencer's view */
                 seq_view_turn(k, e);
                 dirty_steps = 1;
@@ -2702,7 +2725,7 @@ static void app_main(void)
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
-        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SETUP);
+        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_PRESS);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot);
 #if BOARD_SMK37
         smk_leds();                             /* the step pads, FADER BANK, < > */

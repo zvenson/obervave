@@ -36,6 +36,7 @@ typedef struct {
     int32_t lfo_fade;                           /* Q15 */
     uint32_t seq;                               /* allocation order */
     uint8_t note, vel, gate;                    /* gate: the key (or the arp) holds it */
+    uint8_t at;                                 /* (3.8) its key's polyphonic aftertouch 0..127, AT_NONE: none came */
     uint8_t part;                               /* the track whose sound it is, 0..3 */
     uint8_t grp;                                /* a card of its sound's MONO / UNISON group */
 } voice_t;
@@ -59,7 +60,7 @@ static voice_t vc[NV];
 static uint32_t vseq, rr;                       /* allocation counter, round-robin pointer */
 
 /* main loop -> ISR: note events */
-typedef struct { uint8_t type, note, vel, part; } nev_t;   /* type 1 on, 0 off; part: the track's sound */
+typedef struct { uint8_t type, note, vel, part; } nev_t;   /* type 1 on, 0 off, 2 aftertouch (vel 0..127); part: the track's sound */
 #define NQ 64u
 static nev_t nq[NQ];
 static volatile uint32_t nq_w, nq_r;
@@ -82,6 +83,10 @@ static volatile uint32_t ctl_sustain, ctl_hold, ctl_cc7 = 127;   /* ctl_hold: bi
 static volatile int32_t ctl_vib;                /* the SMK-37's mod wheel 0..127: a vibrato from the LFO, up to +-1/2 semitone */
 #endif
 static volatile int32_t ctl_tune8;              /* global tune, Q8 semitones */
+/* (3.8) polyphonic aftertouch: where it goes (the AFTERTOUCH page) and how far, 0..127 */
+enum { AT_OFF, AT_LEVEL, AT_CUTOFF, AT_LFO, NAT };
+#define AT_NONE 0xFFu                           /* a key no aftertouch came for (yet): it plays as struck */
+static volatile uint32_t ctl_at_dest, ctl_at_amt;
 static int32_t tun16[128];                      /* (3.6) TUNING: each key's offset from 12-TET, Q16 semitones (obv_scale.h fills it) */
 #define NOTE16(n) (((int32_t)(n) << 16) + tun16[(n) & 127u])
 static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;   /* MIDI clock: frames per quarter, 0 = none */
@@ -100,7 +105,7 @@ static int16_t scope[SCOPE_N];
 static volatile uint32_t scope_state, scope_stride = 4;   /* 0 idle, 1 armed, 2 running, 3 done */
 
 /* ---- the held notes (ISR): in order of pressing, physically down or held by the pedal / latch */
-static struct { uint8_t note, vel, phys; } held[NPART][NHELD];   /* per sound: its keys */
+static struct { uint8_t note, vel, phys, at; } held[NPART][NHELD];   /* per sound: its keys (at: its aftertouch) */
 static uint32_t nheld[NPART];
 static uint32_t rnd_state = 0x9E3779B9u;
 
@@ -128,6 +133,22 @@ static void held_remove(uint32_t p, uint32_t note)
     nheld[p] = j;
 }
 
+/* (3.8) aftertouch is kept per held key: the voices it starts later (its arp's steps, a MONO key coming back) take it; a
+ * key no longer held has none for whatever plays its note next */
+static uint32_t held_at(uint32_t p, uint32_t note)
+{
+    uint32_t i;
+    for (i = 0; i < nheld[p]; i++)
+        if (held[p][i].note == note) return held[p][i].at;
+    return AT_NONE;
+}
+static void voices_at(uint32_t p, uint32_t note, uint32_t at)   /* held or dying away */
+{
+    uint32_t v;
+    for (v = 0; v < NV; v++)
+        if (vc[v].note == note && vc[v].part == p) vc[v].at = (uint8_t)at;
+}
+
 /* ---- vintage: each voice card has its own small offsets, scaled by the knob */
 static const int16_t VINT_TUNE8[NCARD] = {-20, 12, 7, -15, 18, -9, 3, -17};     /* +-8 cents */
 static const int16_t VINT_CUT8[NCARD] = {-300, 250, 120, -380, 60, 330, -180, 220};   /* +-1.5 semitones */
@@ -152,6 +173,7 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     v->det8 = det8;
     v->target16 = NOTE16(note);
     v->pitch16 = pv[P_GLIDE] ? pt[part].last_pitch16 : v->target16;
+    v->at = (uint8_t)held_at(part, note);
     v->fe.stage = E_ATT;
     v->ae.stage = E_ATT;
     v->lfo_blk = 0;
@@ -257,6 +279,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
             int32_t pan = n > 1 ? ((int32_t)(128u * i) / (int32_t)(n - 1u) - 64) * spread >> 7 : 0;
             if (legato) {                       /* a key still down: slide, no retrigger */
                 v->note = (uint8_t)note;
+                v->at = (uint8_t)held_at(part, note);
                 v->target16 = NOTE16(note);
                 if (!pv[P_GLIDE]) v->pitch16 = v->target16;
                 v->det8 = d;
@@ -288,6 +311,7 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
                 voice_t *w = &vc[grp_v[part][i]];
                 if (w->part != part || !w->grp) continue;   /* (a card another sound took meanwhile) */
                 w->note = held[part][nheld[part] - 1u].note;
+                w->at = held[part][nheld[part] - 1u].at;
                 w->target16 = NOTE16(w->note);
                 if (!pv[P_GLIDE]) w->pitch16 = w->target16;
             }
@@ -331,7 +355,7 @@ static void click_start(uint32_t accent)        /* beat 1 higher and louder */
 }
 
 /* ---- the arpeggiators (per block, 0.36 ms steps): one per sound, each on its own keys and its own ARP settings */
-typedef struct { uint32_t cnt, period, gate_at, pos, dir, sounding, note, was_on; } arp_t;
+typedef struct { uint32_t cnt, period, gate_at, pos, dir, sounding, note, key, was_on; } arp_t;   /* key: the held key its note is from */
 static arp_t arp[NPART];
 
 /* ISR -> main loop: the notes the arps play (REC records them, not the keys that feed them), each with the key's
@@ -401,9 +425,11 @@ static void arp_step(uint32_t p)
     }
     idx = k % n;
     a->note = (uint32_t)clampi((int32_t)sorted[idx] + 12 * (int32_t)(k / n), 0, 127);
+    a->key = sorted[idx];
     for (i = 0; i < n; i++)                     /* the velocity of that key */
         if (held[p][i].note == sorted[idx]) break;
     voice_trigger(p, a->note, i < n ? held[p][i].vel : 100u);
+    if (i < n) voices_at(p, a->note, held[p][i].at);   /* (an octave up: its key's aftertouch too) */
     arp_post(p, 1, a->note, i < n ? held[p][i].vel : 100u);
     a->sounding = 1;
     ui_arp_step++;
@@ -468,6 +494,7 @@ static void ev_note_on(uint32_t p, uint32_t note, uint32_t vel)
     held[p][nheld[p]].note = (uint8_t)note;
     held[p][nheld[p]].vel = (uint8_t)vel;
     held[p][nheld[p]].phys = 1;
+    held[p][nheld[p]].at = AT_NONE;             /* a new press: as struck, until aftertouch comes */
     nheld[p]++;
     if (arp_on) {
         if (nheld[p] == 1u) { arp[p].pos = 0; arp[p].cnt = 0xFFFFFFFFu; }   /* the first key: a step right away */
@@ -501,6 +528,17 @@ static void ev_sustain_up(uint32_t p)           /* the pedal / its HOLD let go: 
     }
 }
 
+/* (3.8) polyphonic aftertouch: the key's, for its voices (held or dying away), its arp's note and what it starts later */
+static void ev_pressure(uint32_t p, uint32_t note, uint32_t val)
+{
+    uint32_t i;
+    if (val > 127u) val = 127u;
+    for (i = 0; i < nheld[p]; i++)
+        if (held[p][i].note == note) held[p][i].at = (uint8_t)val;
+    voices_at(p, note, val);
+    if (arp[p].sounding && arp[p].key == note) voices_at(p, arp[p].note, val);
+}
+
 static void parts_off(uint32_t p)               /* a panic: its keys, its arp, its notes */
 {
     nheld[p] = 0;
@@ -523,7 +561,8 @@ static void engine_events(void)
         e = nq[nq_r % NQ];
         p = e.part % NPART;
         nq_r++;
-        if (e.type) ev_note_on(p, e.note, e.vel);
+        if (e.type == 1u) ev_note_on(p, e.note, e.vel);
+        else if (e.type == 2u) ev_pressure(p, e.note, e.vel);
         else ev_note_off(p, e.note);
     }
 }
@@ -648,7 +687,12 @@ static void voice_block(voice_t *v, uint32_t card)
     const part_t *g = &pt[v->part];
     const uint8_t *pv = g->p->v;
     int32_t lfo, p8, p1, p2, cut, fenv, tmp, velg, trem, vint = g->vint, vt = (vint * VINT_ENV[card % NCARD]) >> 7, lfo_to, a;
-    uint32_t ph, glide_k = g->glide_k;
+    int32_t wq = g->wheel_q, atq = 0;           /* the wheel's depth, this voice's (aftertouch: LFO) */
+    uint32_t ph, glide_k = g->glide_k, atd = ctl_at_dest;
+    if (atd != AT_OFF && v->at <= 127u) {       /* (3.8) aftertouch x AMOUNT, 0..16129 */
+        atq = (int32_t)v->at * (int32_t)ctl_at_amt;
+        if (atd == AT_LFO) { wq += (atq * 258) >> 15; if (wq > 127) wq = 127; }   /* up to MOD DPT 127 */
+    }
     /* glide */
     if (v->pitch16 != v->target16) {
         if (!glide_k) v->pitch16 = v->target16;
@@ -677,7 +721,7 @@ static void voice_block(voice_t *v, uint32_t card)
     v->drift -= v->drift >> 11;
     /* pitch, Q8 semitones */
     p8 = (v->pitch16 >> 8) + g->bend8 + ctl_tune8 + v->det8 + ((VINT_TUNE8[card % NCARD] * vint) >> 7) + ((v->drift * vint) >> 10);
-    p8 += (lfo * g->wheel_q * 4) >> 15;         /* the wheel's vibrato */
+    p8 += (lfo * wq * 4) >> 15;                 /* the wheel's vibrato */
 #if BOARD_SMK37
     p8 += (lfo * ctl_vib) >> 15;                /* the SMK-37's mod wheel: pitch only, gentle */
 #endif
@@ -693,8 +737,9 @@ static void voice_block(voice_t *v, uint32_t card)
     /* cutoff, Q8 semitones */
     cut = g->cut_sm + 8 * 256 + ((fenv * g->fenv_amt * 390) >> 15)
         + ((int32_t)v->note - 60) * g->keytrk * 2 + (((int32_t)v->vel - 64) * g->velflt >> 1)
-        + ((lfo * g->lfo_fd * 97) >> 15) + ((lfo * g->wheel_q * 48) >> 15) + ((VINT_CUT8[card % NCARD] * vint) >> 7)
+        + ((lfo * g->lfo_fd * 97) >> 15) + ((lfo * wq * 48) >> 15) + ((VINT_CUT8[card % NCARD] * vint) >> 7)
         + ((v->drift * vint) >> 7);             /* the vintage walk on the cutoff too: ~1/4 semitone at the default */
+    if (atd == AT_CUTOFF) cut += (atq * 195) >> 8;   /* (3.8) aftertouch: up to 4 octaves up */
     if (g->ftype == F_LP24) lad_coef(&v->lc, cut, g->lad_k);
     else svf_coef(&v->c1, cut, g->reso_k);
     /* amp */
@@ -702,6 +747,10 @@ static void voice_block(voice_t *v, uint32_t card)
     trem = 32767 - (((32767 - lfo) * g->lfo_ad) >> 8);
     v->amp0 = v->amp1;
     a = (int32_t)(((int64_t)(v->ae.level >> 9) * velg >> 15) * trem >> 15);
+    if (atd == AT_LEVEL && v->at <= 127u) {     /* (3.8) aftertouch: AMOUNT of the way from as struck to its square */
+        int32_t gq = 32768 - (int32_t)(((int64_t)((16129 - (int32_t)v->at * v->at) * (int32_t)ctl_at_amt) * 16774) >> 20);
+        a = (a * (gq < 0 ? 0 : gq)) >> 15;      /* (32768: AMOUNT 0 or full pressure leave it as it was) */
+    }
     v->amp1 = (a * g->gain_q12) >> 12;          /* the sound's VOLUME */
     ui_vlevel[card] = a;
     ui_vnote[card] = v->note;
