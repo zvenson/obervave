@@ -1,0 +1,24 @@
+# (3.7, #11) MEMORY's SOUND: the sound's name a letter at a time (KNOB 3 the place, KNOB 4 its letter), then into a
+# program with it. SAVE = MEMORY, K2 up to SOUND; the first letter D -> F, the sixth A -> blank -> 9; K1: another
+# program; SAVE asks, SAVE again: there it is (FM-1 ids: enc 2 K1, 3 K2, 4 K3, 5 K4; btn 9 SAVE)
+3000 btn 9
+3100 enc 3 1
+3150 enc 3 1
+3200 enc 3 1
+3250 enc 3 1
+3300 enc 3 1
+3400 enc 5 1
+3450 enc 5 1
+3500 enc 4 1
+3520 enc 4 1
+3540 enc 4 1
+3560 enc 4 1
+3580 enc 4 1
+3600 enc 5 -1
+3650 enc 5 -1
+3700 enc 2 1
+3900 shot
+4100 btn 9
+4400 btn 9
+4700 shot
+5000 end

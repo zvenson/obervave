@@ -1554,6 +1554,22 @@ static void mem_do(void)
     }
     }
 }
+/* (3.7, #11) SOUND: the sound's name, a letter at a time (KNOB 3 the place 1-10, KNOB 4 its letter); it goes into the
+ * program with the sound */
+static const char NAME_CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+.";
+static uint32_t name_pos;
+static void name_turn(uint32_t letter, int32_t sg)
+{
+    uint32_t t = seq_trk % NTRK, i, n = sizeof NAME_CH - 1u;
+    uint8_t *c = &live_p[t].v[NPARAM + name_pos % PATCH_NAME];
+    mem_arm = 0; toast = 0;                     /* (the name shows in the line a message would cover) */
+    if (!letter) { name_pos = (uint32_t)clampi((int32_t)(name_pos % PATCH_NAME) + sg, 0, PATCH_NAME - 1); return; }
+    for (i = 0; i < n && NAME_CH[i] != (char)*c; i++) ;
+    if (i == n) i = 0;                          /* (a sign not in the list, or the name's end: from the blank) */
+    *c = (uint8_t)NAME_CH[(i + n + (uint32_t)sg) % n];
+    for (i = 0; i < name_pos % PATCH_NAME; i++) if (!live_p[t].v[NPARAM + i]) live_p[t].v[NPARAM + i] = ' ';   /* (no gap of 0s before it) */
+    trk_edited[t] = 1;
+}
 static void mem_open(void)                      /* SAVE tapped: MEMORY, on the slot loaded, SAVE chosen */
 {
     slot_sel = set.pat; mem_act = MA_SAVE; mem_arm = 0;
@@ -1588,6 +1604,7 @@ static void seq_view_turn(uint32_t knob, int32_t e)
     if (seq_view == SV_SLOTS) {                 /* MEMORY: the slot (SOUND: the program), the action */
         if (knob == 0) mem_turn(e, 0);
         else if (knob == 1u) mem_turn(e, 1);
+        else if (mem_act == MA_SOUND) name_turn(knob == 3u, sg);   /* (3.7) SOUND: KNOB 3 the place, KNOB 4 its letter */
         return;
     }
     if (seq_view == SV_TRACKS && (knob == 0 || knob == 2u)) knob ^= 2u;   /* (TRACKS: CUTOFF on knob 1, LENGTH on 3) */
@@ -1659,6 +1676,13 @@ static void seq_view_knob(knob_view_t *k, uint32_t i)
     k->present = k->label[0] != 0;
     k->bip = 0; k->v = 0; k->max = 0;
     if (seq_view == SV_SLOTS) {
+        if (i >= 2u && mem_act == MA_SOUND) {   /* (3.7) the name: the place, its letter */
+            uint32_t ch = live_p[t % NTRK].v[NPARAM + name_pos % PATCH_NAME];
+            k->present = 1; k->label = i == 2u ? "CHAR" : "LETTER";
+            if (i == 2u) { fmt_u(v, name_pos % PATCH_NAME + 1u); k->v = (int32_t)(name_pos % PATCH_NAME); k->max = PATCH_NAME - 1; }
+            else { v[0] = ch > ' ' ? (char)ch : '_'; v[1] = 0; k->v = 0; k->max = 0; }
+            return;
+        }
         if (i == 0 && mem_act == MA_SOUND) { k->label = "PROGRAM"; fmt_u(v, prog_sel % NPROG + 1u); k->v = (int32_t)(prog_sel % NPROG); k->max = NPROG - 1; }
         else if (i == 0) { fmt_u(v, slot_sel + 1u); k->v = (int32_t)slot_sel; k->max = NPAT - 1; }
         else if (i == 1u) { scat(v, MA_NAME[mem_act % NMA]); k->v = (int32_t)mem_act; k->max = NMA - 1; }
@@ -1929,7 +1953,11 @@ static void draw_seq_slots(void)                /* MEMORY */
     if (toast && fm1_ms - toast_t < 3000u) scat(l1, toast);
     else if (mem_act == MA_SOUND) {
         char l[2] = {TRK_L[seq_trk % NTRK], 0};
-        scat(l1, "TRACK "); scat(l1, l); scat(l1, "'S SOUND INTO PROGRAM "); fmt_u(l1 + slen(l1), prog_sel % NPROG + 1u);
+        uint32_t k, n0;
+        scat(l1, l); scat(l1, ": "); n0 = slen(l1);
+        for (k = 0; k < PATCH_NAME; k++) { uint32_t ch = live_p[seq_trk % NTRK].v[NPARAM + k]; l1[n0 + k] = ch > ' ' ? (char)ch : k == name_pos % PATCH_NAME ? '_' : ' '; }
+        l1[n0 + PATCH_NAME] = 0;
+        scat(l1, " INTO PROGRAM "); fmt_u(l1 + slen(l1), prog_sel % NPROG + 1u);
         c = C_CREAM;
     } else {
         scat(l1, "LOADED: "); fmt_u(l1 + slen(l1), set.pat + 1u); scat(l1, dirty ? "  * NOT SAVED" : "  SAVED");

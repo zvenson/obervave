@@ -3,6 +3,36 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.7 – 2026-12-04
+
+A release made from your GitHub issues and pull requests. Thank you all.
+
+- **No more crackle after a save** (#18, #22; found and fixed by lionel-lints, #32): writing to the flash stops the
+  sound for a moment. It waited only for the voices, so it could fall into a reverb or delay tail, or between two
+  staccato notes. Now it waits until the output itself has been silent for 300 ms.
+- **No more hanging notes** (lionel-lints, #33; first raised by genkigenki, #4): keys held through a program change to MONO / UNISON
+  or the arp, through a track change, an octave change, or the same note on two MIDI channels are let go where they
+  began. A recorded note held through a track change ends on the track it began on.
+- **SETUP**, a fourth page under GLO (GLOBAL → OUTPUT → SCALE → SETUP):
+  - **SYNC** AUTO / INT / USB / TRS (#27): which MIDI clock leads – any, none, only USB's or only the TRS jack's.
+    SELECT on GLOBAL steps through the same four.
+  - **CLK OUT** (#31): OberVave sends MIDI clock, start and stop over USB, 24 clocks a quarter on its own beat, so a
+    drum machine or groovebox can follow it. The clock runs on while stopped; start comes with the first step (after
+    a count-in). Off while an external clock leads.
+  - **WHEEL** (#34): what the mod wheel (CC 1) moves – the LFO's depth as before, or CUTOFF, RESO, ENV AMT, LFO RATE.
+  - **LIGHTS** (#21, #9; FM-1): a backlight, OFF / LOW / MID / HIGH. Every button and key glows, the lit ones stay
+    brighter.
+  - The page's title shows the **firmware version** and, on the FM-1, the **battery** in thirds (#16).
+- **Name your sounds** (#11): MEMORY → SOUND has two more knobs. KNOB 3 picks the place (1-10), KNOB 4 its letter;
+  SAVE writes the sound into the program with that name.
+- The MASTER knob no longer clicks while a note sounds (the level glides); on the SMK-37, K1 follows at once
+  (lionel-lints).
+- GLOBAL's CPU time is the slowest audio block of the last 2 s; "!N" counts blocks that came too late (lionel-lints).
+- SMK-37: each track's steps light the pads in the track's colour again (lionel-lints).
+- Fixed: the message "SAVED: WRITES AT THE STOP" wrote two bytes past its buffer.
+- The settings from 3.6 are kept.
+- Identity `FM-1_9537`; SMK-37 `_9537`.
+
 ## 3.6.1 – 2026-12-03
 
 - **Recording keeps the first note:** a key pressed a little before the 1 was only heard, not recorded – during the
