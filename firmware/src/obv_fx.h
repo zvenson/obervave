@@ -182,17 +182,23 @@ enum { DV_OVERDRIVE, DV_DIST, DV_FUZZ, DV_CRUSH, NDV };
 static volatile uint8_t ctl_dv_type, ctl_dv_amt = 60, ctl_dv_tone = 90, ctl_dv_mix = 127;
 static int32_t dv_lp, dv_hold;                  /* Q15 */
 static uint32_t dv_n;
-/* ---- (3.8) the reverb on the second core. It runs while core 0 renders the voices, so it works on the send of the
- * half before: its sound comes one audio half (5.8 ms) later, which is taken off PRE-DLY where that is long enough
- * (7 and up: exactly as before; below: up to 5.8 ms more pre-delay). Core 0 hands the job over at the start of a
- * half (rev_split_start) and waits for it where the effects are mixed (fx_process); only the job touches the
- * reverb's lines and state meanwhile. No second core (the SMK-37, the host, or it did not answer): as before, in
- * line, no delay. OBV_C1SIM=1 runs the split on the host (the job at once), for the tests. */
+/* ---- (3.8) the second core (FM-1). It takes the reverb and some of the voices (obv_engine.h: c1_half_job).
+ * The reverb runs while core 0 renders, so it works on the send of the half before: its sound comes one audio
+ * half (5.8 ms) later, which is taken off PRE-DLY where that is long enough (7 and up: exactly as before; below:
+ * up to 5.8 ms more pre-delay). Only the job touches the reverb's lines and state meanwhile. No second core (the
+ * SMK-37, the host, or it did not answer): as before, in line, no delay. On the host OBV_C1SIM=1 runs the split
+ * (core 1's parts called in place); built with -DOBV_C1THREAD -pthread core 1 is a real thread, for the tests. */
 #if !defined(OBV_HOST) && FELUCCA_CPU1
 #define C1_OK() (cpu1_state == CPU1_OK)
 #define C1_RUN(fn, a) fm1_cpu1_run(fn, a)
 #define C1_WAIT() fm1_cpu1_wait()
-#define C1_LOST() (cpu1_state = CPU1_FAILED)    /* (fm1_cpu1_wait held it: one core from here on) */
+static inline void c1_give_up(void) { fm1_cpu1_hold(); cpu1_state = CPU1_FAILED; }
+#define C1_LOST() c1_give_up()                  /* one core from here on */
+#define C1_LD(x) fm1_cpu1_ld(&(x))
+#define C1_ST(x, v) fm1_cpu1_st(&(x), (v))
+#define C1_TICKS() fm1_ticks()
+#define C1_TPU FM1_TICKS_PER_US
+#define C1_LIVE 1                               /* core 1 really runs beside core 0 */
 #else
 #ifdef OBV_HOST
 #define C1_SIM_ASK() (getenv("OBV_C1SIM") != 0)
@@ -201,37 +207,38 @@ static uint32_t dv_n;
 #endif
 static int c1_sim = -1;
 #define C1_OK() (c1_sim < 0 ? (c1_sim = C1_SIM_ASK()) : c1_sim)
-#define C1_RUN(fn, a) ((fn)(a), 1)
-#define C1_WAIT() 0
 #define C1_LOST() ((void)0)
+#define C1_TICKS() 0u
+#define C1_TPU 1u
+#ifdef OBV_C1THREAD
+#include <pthread.h>
+static pthread_t c1_th;
+static void (*c1_th_fn)(uint32_t);
+static void *c1_th_main(void *a) { c1_th_fn((uint32_t)(uintptr_t)a); return 0; }
+#define C1_RUN(fn, a) (c1_th_fn = (fn), pthread_create(&c1_th, 0, c1_th_main, (void *)(uintptr_t)(a)) == 0)
+#define C1_WAIT() pthread_join(c1_th, 0)
+#define C1_LD(x) __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
+#define C1_ST(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
+#define C1_LIVE 1
+#else
+#define C1_RUN(fn, a) 1
+#define C1_WAIT() 0
+#define C1_LD(x) (x)
+#define C1_ST(x, v) ((x) = (v))
+#define C1_LIVE 0                               /* core 0 calls core 1's parts itself, where it would hand them over */
+#endif
 #endif
 #define RVJ_N 256u                              /* an audio half */
 static int32_t rvj_in[RVJ_N] __attribute__((section(".pool"))), rvj_wet[2u * RVJ_N] __attribute__((section(".pool")));
-static uint32_t rvj_mode, rvj_run, rvj_have;    /* this half: split; the job is out; the last half's send is in rvj_in */
-static volatile uint32_t ui_c1_us;              /* how long core 1 worked on the last half (the GLOBAL page) */
-static void rev_job(uint32_t n)                 /* (core 1) */
+static uint32_t rvj_mode, rvj_have;             /* this half: split; the last half's send is in rvj_in */
+static volatile uint32_t ui_c1_us;              /* how long core 1 worked on the last half (SETUP) */
+static void rev_chunk(uint32_t i, uint32_t e)   /* (core 1) */
 {
-    uint32_t i;
-#if !defined(OBV_HOST) && FELUCCA_CPU1
-    uint32_t t0 = fm1_ticks();
-#endif
-    for (i = 0; i < n; i++) {
+    for (; i < e; i++) {
         rev_tick(rvj_in[i]);
         rvj_wet[2u * i] = rv_yl;
         rvj_wet[2u * i + 1u] = rv_yr;
     }
-#if !defined(OBV_HOST) && FELUCCA_CPU1
-    ui_c1_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-#endif
-}
-static void rev_split_start(uint32_t n)         /* after fx_block, before the voices */
-{
-    rvj_mode = REV_DIV == 1u && n == RVJ_N && C1_OK();
-    rvj_run = 0;
-    if (!rvj_mode) { rvj_have = 0; return; }
-    rev_pre_n = rev_pre_n > n ? rev_pre_n - n : 1u;   /* (the half it is late: off the pre-delay) */
-    if (rvj_have) rvj_run = (uint32_t)C1_RUN(rev_job, n);
-    rvj_have = 0;
 }
 
 static void drive_process(int32_t *out, const int32_t *vs, uint32_t n)
@@ -341,12 +348,13 @@ static void master_process(int32_t *out, uint32_t n)
     if (pk > SOFT_PEAK) eng_soft_ms = fm1_ms;
 }
 
+static uint32_t c1_half_end(void);              /* (obv_engine.h) core 1 is done with the half: 1 = the reverb's is in rvj_wet */
 static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const int32_t *rs, uint32_t n)
 {
     uint32_t i, do_dly = dly_active != 0, do_rev = rev_active != 0, wet = 0;
     int32_t cm = cho_mix, dm = dly_mix, rm = rev_mix;
     if (rvj_mode) {                             /* (3.8) the reverb came from core 1: its half is ready, or nearly */
-        if (rvj_run) { if (C1_WAIT() == 0) wet = 1; else C1_LOST(); }
+        wet = c1_half_end();
         if (do_rev) { for (i = 0; i < n; i++) rvj_in[i] = rs[i]; rvj_have = 1; }   /* this half's send: the next job's */
         do_rev = 0;
     }

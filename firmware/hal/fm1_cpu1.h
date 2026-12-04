@@ -120,3 +120,7 @@ static inline int fm1_cpu1_wait(void)
         }
     }
 }
+
+/* (OberVave) a word the two cores talk through while a job runs: read / written with the csync the rest here uses */
+static inline uint32_t fm1_cpu1_ld(const volatile uint32_t *x) { FM1_C1_SYNC(); return *x; }
+static inline void fm1_cpu1_st(volatile uint32_t *x, uint32_t v) { *x = v; FM1_C1_SYNC(); }

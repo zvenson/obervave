@@ -756,19 +756,109 @@ static void voice_render(voice_t *v, int32_t *out)
     (void)o2n;
 }
 
+static int32_t bus[NPART][2u * HALF_FRAMES], snd_c[HALF_FRAMES], snd_d[HALF_FRAMES], snd_r[HALF_FRAMES], snd_v[HALF_FRAMES];
+/* ---- (3.8) core 1's half. One job a half: the reverb in chunks while there is nothing else to do, and in every
+ * block the voices core 0 hands it (vj_v), into its own block of buses (c1bus: core 0 adds it in when both are
+ * done, so the sum is the same numbers as on one core). Core 0 says "block b's voices" with vj_req = b + 1, core 1
+ * answers vj_done = b + 1. */
+static int32_t c1bus[NPART][2u * CTL];
+static uint8_t vj_v[NV];
+static volatile uint32_t vj_n;
+static uint32_t vj_rev, vj_out;                 /* the block's voices for core 1; the job has a reverb half to make; it is out */
+static volatile uint32_t vj_req, vj_done;
+static void c1_voices(void)
+{
+    uint32_t k, i, p;
+    for (p = 0; p < NPART; p++)
+        for (i = 0; i < 2u * CTL; i++) c1bus[p][i] = 0;
+    for (k = 0; k < vj_n; k++) {
+        voice_t *v = &vc[vj_v[k]];
+        voice_block(v, vj_v[k]);
+        voice_render(v, c1bus[v->part % NPART]);
+    }
+}
+static void c1_half_job(uint32_t n)             /* (core 1) */
+{
+    uint32_t b = 0, nb = n / CTL, ri = vj_rev ? 0 : n, t0 = C1_TICKS(), idle = 0;
+    while (b < nb) {
+        if (C1_LD(vj_req) > b) { c1_voices(); b++; C1_ST(vj_done, b); continue; }
+        if (ri < n) { rev_chunk(ri, ri + 4u); ri += 4u; continue; }
+        {
+            uint32_t ti = C1_TICKS();
+            while (C1_LD(vj_req) <= b)
+                if (C1_TICKS() - ti > C1_TPU * 8000u) return;   /* (core 0 never came: it has given up on us) */
+            idle += C1_TICKS() - ti;
+        }
+    }
+    if (ri < n) rev_chunk(ri, n);
+    ui_c1_us = (C1_TICKS() - t0 - idle) / C1_TPU;
+}
+static void c1_half_start(uint32_t n)           /* after fx_block, before the voices */
+{
+    rvj_mode = REV_DIV == 1u && n == RVJ_N && C1_OK();
+    vj_out = 0;
+    if (!rvj_mode) { rvj_have = 0; return; }
+    rev_pre_n = rev_pre_n > n ? rev_pre_n - n : 1u;   /* (the half the reverb is late: off the pre-delay) */
+    vj_rev = rvj_have;
+    rvj_have = 0;
+    vj_req = vj_done = 0;
+    C1_ST(vj_n, 0);
+    vj_out = (uint32_t)C1_RUN(c1_half_job, n);
+    if (!C1_LIVE && vj_out && vj_rev) rev_chunk(0, n);
+}
+static void c1_lost(void) { C1_LOST(); vj_out = 0; vj_rev = 0; }
+static uint32_t c1_half_end(void)               /* (fx_process) 1 = the reverb's half is in rvj_wet */
+{
+    if (!vj_out) return 0;
+    vj_out = 0;
+    if (C1_WAIT() != 0) { c1_lost(); return 0; }
+    return vj_rev;
+}
+/* a block's sounding voices (act, na), shared out: core 1 takes the last of them, fewer while it has the reverb
+ * (about 2 3/4 voices' work), core 0 the others; then core 1's buses are added */
+static void voices_render(const uint8_t *act, uint32_t na, uint32_t b)
+{
+    uint32_t k, i, p, n1 = 0, m1 = 0;
+    if (vj_out) n1 = vj_rev ? (na > 2u ? (na - 2u) / 2u : 0u) : na / 2u;
+    if (vj_out) {
+        for (k = 0; k < n1; k++) { vj_v[k] = act[na - n1 + k]; m1 |= 1u << (vc[vj_v[k]].part % NPART); }
+        vj_n = n1;
+        C1_ST(vj_req, b / CTL + 1u);
+        if (!C1_LIVE) c1_voices();
+    }
+    for (k = 0; k < na - n1; k++) {
+        voice_t *v = &vc[act[k]];
+        voice_block(v, act[k]);
+        voice_render(v, bus[v->part % NPART] + 2u * b);
+    }
+    if (!vj_out) return;
+    if (C1_LIVE) {
+        uint32_t t0 = C1_TICKS();
+        while (C1_LD(vj_done) != b / CTL + 1u)
+            if (C1_TICKS() - t0 > C1_TPU * 8000u) {   /* it does not answer: held, and its voices are made here */
+                c1_lost();
+                for (k = 0; k < n1; k++) { voice_t *v = &vc[vj_v[k]]; voice_block(v, vj_v[k]); voice_render(v, bus[v->part % NPART] + 2u * b); }
+                return;
+            }
+    }
+    for (p = 0; p < NPART; p++)
+        if (m1 >> p & 1u)
+            for (i = 0; i < 2u * CTL; i++) bus[p][2u * b + i] += c1bus[p][i];
+}
+
 /* the mixer: each sound into its own bus, then by its level and pan to the output, and by its three sends into the
  * effects (VIBE: chorus, delay, reverb side by side, as return tracks; their MIX = the return's level) */
-static int32_t bus[NPART][2u * HALF_FRAMES], snd_c[HALF_FRAMES], snd_d[HALF_FRAMES], snd_r[HALF_FRAMES], snd_v[HALF_FRAMES];
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
 
 static void engine_audio(int32_t *out, uint32_t n)
 {
-    uint32_t b, v, i, p, used = 0;
+    uint32_t b, v, i, p, used = 0, na;
+    uint8_t act[NV];
     static int32_t sc_prev;
     static uint32_t sc_i, sc_sub;
     fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
-    rev_split_start(n);                         /* (3.8) the reverb's half goes to the second core, if there is one */
+    c1_half_start(n);                           /* (3.8) the second core starts on its half, if there is one */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
         for (i = 0; i < 2u * n; i++) bus[p][i] = 0;
@@ -781,16 +871,15 @@ static void engine_audio(int32_t *out, uint32_t n)
         ck_off = b;
         seq_tick();                             /* (may swap the pattern in) */
         for (p = 0; p < NPART; p++) { lfo_tick(&pt[p]); block_globals(&pt[p]); }
-        for (v = 0; v < NV; v++) {
+        for (v = 0, na = 0; v < NV; v++) {
             if (vc[v].ae.stage == E_IDLE && !vc[v].gate) {
                 if (ui_vlevel[v]) { ui_vlevel[v] = 0; vc[v].amp0 = vc[v].amp1 = 0; }
                 continue;
             }
-            p = vc[v].part % NPART;
-            used |= 1u << p;
-            voice_block(&vc[v], v);
-            voice_render(&vc[v], bus[p] + 2u * b);
+            used |= 1u << (vc[v].part % NPART);
+            act[na++] = (uint8_t)v;
         }
+        voices_render(act, na, b);
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
