@@ -231,6 +231,7 @@ static void *c1_th_main(void *a) { c1_th_fn((uint32_t)(uintptr_t)a); return 0; }
 #define RVJ_N 256u                              /* an audio half */
 static int32_t rvj_in[RVJ_N] __attribute__((section(".pool"))), rvj_wet[2u * RVJ_N] __attribute__((section(".pool")));
 static uint32_t rvj_mode, rvj_have;             /* this half: split; the last half's send is in rvj_in */
+static volatile uint32_t ui_c1_pk;              /* its longest since SETUP last said it */
 static volatile uint32_t ui_c1_us;              /* how long core 1 worked on the last half (SETUP) */
 static void rev_chunk(uint32_t i, uint32_t e)   /* (core 1) */
 {

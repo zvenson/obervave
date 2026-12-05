@@ -132,6 +132,19 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
+**3.8 (2026-12-05, tag v3.8, FM-1_9538, SMK-37 _9538; the second core heard by the user on the FM-1: "alles soweit gut", GLOBAL 2993 us,
+"2ND 775US STK 2580" before the share followed the load):** the FM-1's second core (`FELUCCA_CPU1`, not the SMK-37): `firmware/hal/fm1_cpu1.h/.S`
+(X0X's, via SLOOP's dualcore branch; one job at a time, its loop in RAM `.c1_text`, stacks `.lowram`, started in
+`cpu1_boot` before the audio; `fm1_cpu1_ld/st` = a shared word with csync). One job an audio half (`c1_half_job`,
+obv_engine.h): the reverb in 4-sample chunks whenever it has nothing else to do (on the send of the half before:
+5.8 ms later, taken off PRE-DLY where >= 7; `rvj_in` / `rvj_wet`), and in every CTL block the voices core 0 hands
+it (`voices_render`: `vj_req` / `vj_done`, into `c1bus`, added by core 0: the same numbers as on one core). The
+share: half of the sounding voices, with the reverb (n - 2) / 2, plus `vj_bias` (-3..3: whoever waited > 0.1 ms in
+the last half gets one less). No answer in 8 ms: held, `CPU1_FAILED`, one core from there. SETUP's toast: "2ND
+<peak us> STK <free stack bytes of 2816>" or "1 CORE: ...". Host: `OBV_C1SIM=1` runs the split in place;
+`-DOBV_C1THREAD -pthread` makes core 1 a real thread (bit-identical, clean under -fsanitize=thread). The battery
+in the header (`bat_poll`, `ui_bat` 0..3, hysteresis; host `OBV_BAT=<adc>`). RAM 85.5 KB.
+
 **3.7 (2026-12-04, tag v3.7, FM-1_9537, SMK-37 _9537; from the GitHub issues, installed on the user's FM-1 first: "denke es passt"):**
 lionel-lints' fixes of PR #33 ported onto 3.6.1 (cherry-picked, his name on them): `engine_quiet` also wants the output
 under ~-60 dBFS for 300 ms (obv_fx.h `eng_loud_ms`: a save fell into reverb tails, #18), each note source keeps the

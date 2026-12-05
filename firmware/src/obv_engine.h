@@ -765,7 +765,9 @@ static int32_t c1bus[NPART][2u * CTL];
 static uint8_t vj_v[NV];
 static volatile uint32_t vj_n;
 static uint32_t vj_rev, vj_out;                 /* the block's voices for core 1; the job has a reverb half to make; it is out */
-static volatile uint32_t vj_req, vj_done;
+static volatile uint32_t vj_req, vj_done, vj_idle;   /* (vj_idle: ticks core 1 had nothing to do in its half) */
+static uint32_t vj_wait;                        /* ticks core 0 waited for it */
+static int32_t vj_bias;                         /* voices more (less) for core 1 than the rule's: follows who waited */
 static void c1_voices(void)
 {
     uint32_t k, i, p;
@@ -792,6 +794,8 @@ static void c1_half_job(uint32_t n)             /* (core 1) */
     }
     if (ri < n) rev_chunk(ri, n);
     ui_c1_us = (C1_TICKS() - t0 - idle) / C1_TPU;
+    if (ui_c1_us > ui_c1_pk) ui_c1_pk = ui_c1_us;
+    C1_ST(vj_idle, idle);
 }
 static void c1_half_start(uint32_t n)           /* after fx_block, before the voices */
 {
@@ -799,6 +803,12 @@ static void c1_half_start(uint32_t n)           /* after fx_block, before the vo
     vj_out = 0;
     if (!rvj_mode) { rvj_have = 0; return; }
     rev_pre_n = rev_pre_n > n ? rev_pre_n - n : 1u;   /* (the half the reverb is late: off the pre-delay) */
+    {                                           /* the last half: whoever waited more than ~1/10 ms gets a voice less */
+        uint32_t id = C1_LD(vj_idle), m = C1_TPU * 100u;
+        if (vj_wait > id + m && vj_bias > -3) vj_bias--;
+        else if (id > vj_wait + m && vj_bias < 3) vj_bias++;
+        vj_wait = 0; vj_idle = 0;
+    }
     vj_rev = rvj_have;
     rvj_have = 0;
     vj_req = vj_done = 0;
@@ -811,7 +821,11 @@ static uint32_t c1_half_end(void)               /* (fx_process) 1 = the reverb's
 {
     if (!vj_out) return 0;
     vj_out = 0;
-    if (C1_WAIT() != 0) { c1_lost(); return 0; }
+    {
+        uint32_t t0 = C1_TICKS();
+        if (C1_WAIT() != 0) { c1_lost(); return 0; }
+        vj_wait += C1_TICKS() - t0;
+    }
     return vj_rev;
 }
 /* a block's sounding voices (act, na), shared out: core 1 takes the last of them, fewer while it has the reverb
@@ -819,7 +833,7 @@ static uint32_t c1_half_end(void)               /* (fx_process) 1 = the reverb's
 static void voices_render(const uint8_t *act, uint32_t na, uint32_t b)
 {
     uint32_t k, i, p, n1 = 0, m1 = 0;
-    if (vj_out) n1 = vj_rev ? (na > 2u ? (na - 2u) / 2u : 0u) : na / 2u;
+    if (vj_out) n1 = (uint32_t)clampi((int32_t)(vj_rev ? (na > 2u ? (na - 2u) / 2u : 0u) : na / 2u) + vj_bias, 0, (int32_t)na);
     if (vj_out) {
         for (k = 0; k < n1; k++) { vj_v[k] = act[na - n1 + k]; m1 |= 1u << (vc[vj_v[k]].part % NPART); }
         vj_n = n1;
@@ -840,6 +854,7 @@ static void voices_render(const uint8_t *act, uint32_t na, uint32_t b)
                 for (k = 0; k < n1; k++) { voice_t *v = &vc[vj_v[k]]; voice_block(v, vj_v[k]); voice_render(v, bus[v->part % NPART] + 2u * b); }
                 return;
             }
+        vj_wait += C1_TICKS() - t0;
     }
     for (p = 0; p < NPART; p++)
         if (m1 >> p & 1u)

@@ -3,6 +3,20 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.8 – 2026-12-05
+
+- **The FM-1's second processor core is in use.** The chip has two cores; until now OberVave ran on one. The
+  second now computes the reverb and part of the voices, so the first has much less to do: big sounds (8 voices,
+  the 24 dB filter, chorus, delay and reverb together) have clear headroom. The sound itself is the same, with one
+  difference: the reverb starts 5.8 ms later than before. From PRE-DLY 7 up that is taken off the pre-delay, so
+  nothing changes; below that the reverb has up to 5.8 ms more pre-delay. If the second core ever fails to answer,
+  OberVave carries on with one. SETUP shows "2ND …US STK …" when it opens: the second core's longest working time
+  per audio block and its free stack. FM-1 only; the SMK-37 runs on one core as before.
+  The second core's start-up code is from X0X by Charles Vestal, after Melodee's dual-core audio by Kerem Kilic,
+  by way of SLOOP's dual-core branch by Andre Rezemini. Thank you.
+- **Battery in the header** (FM-1): a small cell with three bars at the right of the top strip on the main pages;
+  one bar turns yellow, empty turns red. SETUP's title still shows it in thirds.
+
 ## 3.7 – 2026-12-04
 
 A release made from your GitHub issues and pull requests. Thank you all.

@@ -306,6 +306,33 @@ static void setup_apply(void)
     }
 #endif
 }
+static int32_t ui_bat = -1;                     /* the battery, 0..3; -1: not known (the SMK-37, USB only) */
+/* (3.8) the battery for the header: read every 2 s, smoothed, and a level changes only once the reading is clearly
+ * past its threshold (it sags under load: no flicker between two levels). 1 = the level changed */
+static int bat_poll(void)
+{
+    static uint32_t t;
+    static int32_t avg;
+    int32_t a, l = ui_bat;
+    static const int16_t TH[3] = {531, 561, 591};
+    if (t && fm1_ms - t < 2000u) return 0;
+    t = fm1_ms | 1u;
+#ifdef OBV_HOST
+    { const char *e = getenv("OBV_BAT"); a = -1; if (e) for (a = 0; *e >= '0' && *e <= '9'; e++) a = a * 10 + (*e - '0'); }   /* (test: the ADC's reading) */
+#elif BOARD_SMK37
+    a = -1;
+#else
+    a = fm1_adc_read(FM1_ADC_BATT);
+#endif
+    if (a < 0) return 0;
+    avg = avg ? avg + (a - avg) / 4 : a;
+    if (l < 0) l = avg >= TH[2] ? 3 : avg >= TH[1] ? 2 : avg >= TH[0] ? 1 : 0;
+    while (l < 3 && avg >= TH[l] + 6) l++;
+    while (l > 0 && avg < TH[l - 1] - 6) l--;
+    if (l == ui_bat) return 0;
+    ui_bat = l;
+    return 1;
+}
 static const char *setup_title(void)            /* "V3.7 BAT 2/3" (the battery: sloopDX's thresholds on the divider) */
 {
     static char b[24];
@@ -326,7 +353,7 @@ static const char *cores_say(void)              /* (3.8) SETUP opened: what the 
     uint32_t i, n;
     if (cpu1_state == CPU1_OK) {                /* and how long the second one worked on the last audio half */
         for (n = 0; n < FM1_C1_STACK_WORDS && _c1_ustack[n] == FM1_C1_MARK; n++) {}   /* its stack: bytes never touched */
-        b[0] = 0; scat(b, "2ND "); fmt_u(b + slen(b), ui_c1_us); scat(b, "US STK "); fmt_u(b + slen(b), 4u * n);
+        b[0] = 0; scat(b, "2ND "); fmt_u(b + slen(b), ui_c1_pk); ui_c1_pk = 0; scat(b, "US STK "); fmt_u(b + slen(b), 4u * n);
         return b;
     }
     b[0] = 0; scat(b, cpu1_state == CPU1_NOSTART ? "1 CORE: NO START " : "1 CORE: TEST ");
@@ -925,8 +952,9 @@ static void draw_header(void)
         uint32_t arp = pv[P_ARP_MODE] != 0, fx = live.v[P_CHO_MIX] || live.v[P_DLY_MIX] || live.v[P_REV_MIX];
         uint32_t n = slen(MODE_S[pv[P_MODE] & 3u]) + 1u + slen(FT_S[pv[P_FTYPE] % NFTYPE])
                    + ((hold >> seq_trk & 1u) ? 5u : 0u) + (ctl_seq_run ? 4u : 0u) + (rec ? 4u : 0u);
-        if (arp && n + 4u <= 23u) n += 4u; else arp = 0;
-        if (fx && n + 3u <= 23u) n += 3u; else fx = 0;
+        uint32_t room = ui_bat >= 0 ? 19u : 23u;   /* (the battery's cell is at the end of the line) */
+        if (arp && n + 4u <= room) n += 4u; else arp = 0;
+        if (fx && n + 3u <= room) n += 3u; else fx = 0;
         scat(tags, MODE_S[pv[P_MODE] & 3u]);
         scat(tags, " ");
         scat(tags, FT_S[pv[P_FTYPE] % NFTYPE]);
@@ -2778,6 +2806,7 @@ static void app_main(void)
                 if (dp) draw_seq_knobs();
             }
         } else {
+        if (bat_poll()) dirty_hdr = 1;
         if (dirty_hdr && fm1_ms - t_hdr >= 30u) { dirty_hdr = 0; t_hdr = fm1_ms; draw_header(); }
         if (dirty_page && fm1_ms - t_page >= 30u) { dirty_page = 0; t_page = fm1_ms; draw_page(); }
         if (dirty_tags) { dirty_tags = 0; draw_tags(); }

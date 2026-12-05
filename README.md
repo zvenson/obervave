@@ -13,7 +13,9 @@ its sounds and its mix. 99 programs (70 factory sounds).
 
 <p align="center"><img src="docs/screen.png" width="240" alt="OberVave's screen: program 01 DARK ARP, the ARP page with four knobs, the scope, eight voice LEDs"></p>
 
-> **Released: 3.5.4** (`docs/firmware/obervave-3.5.4.fwsc`, identity `FM-1_9535`; SMK-37 in `docs/firmware/smk37`): **stays
+> **Released: 3.8** (`docs/firmware/obervave-3.8.fwsc`, identity `FM-1_9538`; SMK-37 in `docs/firmware/smk37`): **the
+> FM-1's second processor core** computes the reverb and part of the voices, and the **battery** is in the header
+> (all of it in [CHANGELOG.md](CHANGELOG.md)). 3.5.4: **stays
 > in sync with an external clock while you switch pages** (#46, thanks dmochen). 3.5.3: a
 > **smooth pitch bend** (no more steps from a coarse wheel). 3.5.2: **locked to an external MIDI
 > clock**, no more drift (#25, thanks adub671). 3.5.1: MASTER's VOLUME, DJ FILTER, DRIVE and COMP work as you turn
@@ -178,7 +180,8 @@ GPL-3.0-only, see `LICENSE` and `LICENSING.md` for who made what. OberVave stand
 [Dinghy](https://github.com/zvenson/dinghy) (zvenson), which carries the FM-1 platform of
 [Felucca](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments) with the changes of
 [SLOOP](https://github.com/isod89/sloop-fm1) (isod89). The filter follows Andrew Simper's trapezoidal SVF, the reverb
-Jon Dattorro's 1997 plate.
+Jon Dattorro's 1997 plate. The second core is started as in [X0X](https://github.com/charlesvestal/fm1-x0x) (Charles
+Vestal), after [Melodee](https://github.com/keremimo/melodee) (Kerem Kilic).
 
 OberVave is inspired by the classic 8-voice poly synths of 1979-84 (Oberheim's OB-X and OB-8 era). Those names are
 trademarks of their owners; OberVave is not made by or affiliated with them, and none of the marks appear in the

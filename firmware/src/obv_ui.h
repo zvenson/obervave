@@ -165,6 +165,13 @@ static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const
     cv_text(54, 4, &FONT_S, tl, c);
     cv_text(66, 4, &FONT_S, n, trk ? c : C_CREAM);
     cv_text(54, 22, &FONT_S, tags, C_DIMT);
+    if (ui_bat >= 0 && 54 + text_w(&FONT_S, tags) <= 210) {   /* (3.8) the battery: a cell with up to three bars, red when empty */
+        uint16_t bc = ui_bat ? C_DIMT : C_RED;
+        int32_t x = 216, y = 26;
+        cv_rect(x, y, 18, 1, bc); cv_rect(x, y + 9, 18, 1, bc); cv_rect(x, y, 1, 10, bc); cv_rect(x + 17, y, 1, 10, bc);
+        cv_rect(x + 18, y + 3, 2, 4, bc);
+        for (i = 0; i < (uint32_t)ui_bat && i < 3u; i++) cv_rect(x + 2 + 5 * (int32_t)i, y + 2, 4, 6, ui_bat == 1 ? C_AMBER : C_CREAM);
+    }
     draw_logo_small(240 - 4 - text_w(&FONT_S, "OBERVAVE"), 4);
     cv_rect(0, 42, 240, 1, C_RULE);
     cv_blit(0, 0);
