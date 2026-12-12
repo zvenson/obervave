@@ -224,12 +224,25 @@ static void seq_auto(uint32_t t, uint32_t i)
  * the one quarter latched on the beat (seq_q), so the tracks stay on the beat while it moves. */
 static uint32_t ext_seen, ext_q0;
 static int32_t ext_err, ext_i;                  /* frames, + = our beat came early */
+/* (3.9, the user 2026-12-12: an FM-1 beside a VIBE "läuft auseinander") started here with PLAY while a clock comes in,
+ * no START from the master: the tempo alone again, ~60 ms a minute at 97 BPM. ctl_ext_lock 2 = locked to the clock all
+ * the same, where our beat stood against its quarters at the first one (ext_ref): that distance is kept. */
+static int32_t ext_ref; static uint32_t ext_ref_ok;
 static void ext_measure(void)                   /* (each block) a master's quarter began: how far off our beat is */
 {
     uint32_t q = quarter_len();
+    int32_t e;
+    if (!ctl_ext_lock && ctl_ext_quarter) { ctl_ext_lock = 2u; ext_ref_ok = 0; ext_seen = ctl_ext_beats; return; }
     if (ext_seen == ctl_ext_beats) return;
     ext_seen = ctl_ext_beats;
-    if (ctl_ext_lock && ctl_ext_quarter) ext_err = seq_beat_cnt < q / 2u ? (int32_t)seq_beat_cnt : (int32_t)seq_beat_cnt - (int32_t)q;
+    if (!ctl_ext_lock || !ctl_ext_quarter) return;
+    e = seq_beat_cnt < q / 2u ? (int32_t)seq_beat_cnt : (int32_t)seq_beat_cnt - (int32_t)q;
+    if (ctl_ext_lock == 2u) {
+        if (!ext_ref_ok) { ext_ref = e; ext_ref_ok = 1; return; }
+        e -= ext_ref;
+        if (e > (int32_t)(q / 2u)) e -= (int32_t)q; else if (e < -(int32_t)(q / 2u)) e += (int32_t)q;
+    }
+    ext_err = e;
 }
 static void ext_latch(void)                     /* (on our beat) the quarter that starts now */
 {
@@ -289,6 +302,7 @@ static void seq_tick(void)
     uint32_t t, q;
     if (!ctl_seq_run) {
         seq_q = 0;
+        if (ctl_ext_lock == 2u) ctl_ext_lock = 0;   /* (our own lock: the next start finds its place anew) */
         if (seq_was && ck_on()) ck_put(0xFCu);
         ck_tick(quarter_len(), 0, 0);
         if (seq_was) { for (t = 0; t < NTRK; t++) seq_release_t(t); seq_was = 0; }
@@ -305,6 +319,7 @@ static void seq_tick(void)
         seq_was = 1;
         if (!ctl_count && ck_on()) ck_put(0xFAu);
         seq_q = ext_q0 = 0; ext_err = ext_i = 0; ext_seen = ctl_ext_beats;   /* (the master's quarters from here) */
+        ext_ref_ok = 0;
     }
     ext_measure();
     if (seq_beat_cnt < CTL) ext_latch();
