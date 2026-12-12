@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.9 – 2026-12-12
+
+- **MIDI clock: the sequencer started by hand stays in time.** With a MIDI clock coming in (SYNC AUTO, USB or TRS),
+  OberVave followed the master's beat exactly only when the master had also sent START. Started here with PLAY
+  while the clock was already running, it took over the tempo alone, rounded, and slid away from the master
+  (about 60 ms a minute at 97 BPM). Now it locks to the clock in that case too and keeps the distance it had
+  when you pressed PLAY. Started by the master's START it behaves as before: on the master's beat.
+
 ## 3.8 – 2026-12-05
 
 - **The FM-1's second processor core is in use.** The chip has two cores; until now OberVave ran on one. The

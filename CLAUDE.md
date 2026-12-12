@@ -132,6 +132,17 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
+**3.9 (2026-12-12, tag v3.9, FM-1_9539, SMK-37 _9539; the user: an FM-1 beside a VIBE and a VIBE Micro "läuft auseinander"):**
+a sequencer started here with PLAY while a clock comes in locks to it too (`ctl_ext_lock` 2 in obv_seq.h's
+`ext_measure`: the distance at the first master quarter, `ext_ref`, is kept; before only a START set the lock and the
+rounded tempo slid, ~60 ms a minute at 97 BPM). Measured on the user's FM-1 with a marker build (each beat out as
+0xFE through `ck_put`, the PC sending START + clock): a constant 7-12 ms at 105 and 97.3 BPM, also with the VIBE's
++-7 ms clock jitter (usbmon on the VIBE). The hand-started case only on the host. **The drift the user heard was the
+master's**: BOOM and the native OberVave sent their clock at the round BPM while their sequencer plays the
+48-frame-rounded quarter (105 -> 105.08 at 48 kHz, ~45 ms a minute); fixed in vibe-sdk (ab2bd8e) and BOOM (cc01c22),
+where a pad start now also sends START. The FM-1's own clock out is counted from the sequencer's quarter (ck_tick):
+right by construction. ZVAMPLER and FREESTYLE count in fractions: no such error.
+
 **3.8 (2026-12-05, tag v3.8, FM-1_9538, SMK-37 _9538; the second core heard by the user on the FM-1: "alles soweit gut", GLOBAL 2993 us,
 "2ND 775US STK 2580" before the share followed the load):** the FM-1's second core (`FELUCCA_CPU1`, not the SMK-37): `firmware/hal/fm1_cpu1.h/.S`
 (X0X's, via SLOOP's dualcore branch; one job at a time, its loop in RAM `.c1_text`, stacks `.lowram`, started in

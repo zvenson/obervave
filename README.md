@@ -13,9 +13,10 @@ its sounds and its mix. 99 programs (70 factory sounds).
 
 <p align="center"><img src="docs/screen.png" width="240" alt="OberVave's screen: program 01 DARK ARP, the ARP page with four knobs, the scope, eight voice LEDs"></p>
 
-> **Released: 3.8** (`docs/firmware/obervave-3.8.fwsc`, identity `FM-1_9538`; SMK-37 in `docs/firmware/smk37`): **the
-> FM-1's second processor core** computes the reverb and part of the voices, and the **battery** is in the header
-> (all of it in [CHANGELOG.md](CHANGELOG.md)). 3.5.4: **stays
+> **Released: 3.9** (`docs/firmware/obervave-3.9.fwsc`, identity `FM-1_9539`; SMK-37 in `docs/firmware/smk37`): **a
+> sequencer started by hand stays locked to an incoming MIDI clock** (all of it in [CHANGELOG.md](CHANGELOG.md)).
+> 3.8: **the FM-1's second processor core** computes the reverb and part of the voices, and the **battery** is in the
+> header. 3.5.4: **stays
 > in sync with an external clock while you switch pages** (#46, thanks dmochen). 3.5.3: a
 > **smooth pitch bend** (no more steps from a coarse wheel). 3.5.2: **locked to an external MIDI
 > clock**, no more drift (#25, thanks adub671). 3.5.1: MASTER's VOLUME, DJ FILTER, DRIVE and COMP work as you turn
