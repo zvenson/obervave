@@ -1,0 +1,54 @@
+# (3.8) polyphonic aftertouch (MIDI An) and the AFTERTOUCH page (GLO five times): DEST, AMOUNT. BRASS STAB on channel
+# 1: OFF changes nothing; LEVEL at AMOUNT 127 fades a held note to silence and back, one note of a chord alone, a new
+# press plays as struck; LEVEL at AMOUNT 0 changes nothing; CUTOFF opens the filter; LFO adds vibrato. Then DARK ARP
+# on LEVEL: its steps take their key's aftertouch
+3000 btn 7
+3200 btn 7
+3400 btn 7
+3600 btn 7
+3800 btn 7
+4000 shot
+4100 midi 0xC0 12 0
+4500 midi 0x90 60 100
+5000 midi 0xA0 60 0
+5500 midi 0x80 60 0
+6000 enc 2 1
+6100 enc 3 30
+6200 shot
+6500 midi 0x90 60 100
+7000 midi 0xA0 60 64
+7500 midi 0xA0 60 0
+8000 midi 0xA0 60 127
+8500 midi 0x80 60 0
+9000 midi 0x90 48 100
+9000 midi 0x90 64 100
+9500 midi 0xA0 64 0
+10500 midi 0x80 48 0
+10500 midi 0x80 64 0
+11000 midi 0x90 60 100
+11300 midi 0xA0 60 0
+11600 midi 0x80 60 0
+11800 midi 0x90 60 100
+12300 midi 0x80 60 0
+12500 enc 3 -45
+12800 midi 0x90 60 100
+13300 midi 0xA0 60 0
+13800 midi 0x80 60 0
+14000 enc 3 45
+14100 enc 2 1
+14500 midi 0x90 60 100
+15000 midi 0xA0 60 127
+15500 midi 0xA0 60 0
+16000 midi 0x80 60 0
+16500 enc 2 1
+17000 midi 0x90 60 100
+17500 midi 0xA0 60 127
+18500 midi 0x80 60 0
+19000 enc 2 -1
+19100 enc 2 -1
+19200 midi 0xC0 0 0
+19500 midi 0x90 57 100
+20500 midi 0xA0 57 0
+21500 midi 0xA0 57 127
+22500 midi 0x80 57 0
+24000 end

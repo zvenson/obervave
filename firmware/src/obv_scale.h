@@ -104,6 +104,14 @@ static void chord_off(void)                     /* CHORD changed or a panic: not
     uint32_t n;
     for (n = 0; n < 128u; n++) if (ch_of[n][0]) note_in(0, n, 0, ch_pt[n]);
 }
+/* (3.8) polyphonic aftertouch on a key from MIDI: its chord's notes (as struck) take it, else the note, on its track */
+static void pressure_in(uint32_t note, uint32_t val, uint32_t part)
+{
+    uint32_t j;
+    note &= 127u;
+    if (!ch_of[note][0]) { note_event_p(part % NTRK, 2, note, val); return; }
+    for (j = 0; j < 4u && ch_of[note][j]; j++) note_event_p(ch_pt[note], 2, ch_of[note][j] - 1u, val);
+}
 
 /* the page: KEY, SCALE, CHORD, TUNING – the title says what a key plays now (C MAJOR, the chord on KEY) */
 static const char *const SCP_LABEL[4] = {"KEY", "SCALE", "CHORD", "TUNING"};
