@@ -132,6 +132,22 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
+**4.0 (2026-12-13, tag v4.0, FM-1_9540, SMK-37 _9540 without the radio; the user on the FM-1: "funktioniert!"):** the radio,
+from Arctic Scream 2.1.9 (PolarPatch): Henri David's Optimist stacks via Charles Vestal's fm1-base unchanged in
+`firmware/radio/` (README there), glue `obv_radio.h` (Arctic's radio_arctic.c: plat_* for the stacks, the records
+in the settings sector at 0x800 / 0xA00, kept by sector_save through `rs_sect` in the pool), `obv_net.h` (Arctic's
+net.c: NETWORK page = GLO's fifth, WIFI OFF/JOIN/HOTSPOT, LINK = SYNC LINK (`sync_int` 4), BT MIDI = `set.net_bt`,
+`SET_SIZE_37`; RTP-MIDI; Link's pulses up to 30 ms ahead into `link_q`, handed to `midi_rt(st | 0x200)` by clk_tick at
+their time, so 3.9's clock lock follows the session; `al_play` = PLAY at the session's next bar; CLK OUT runs on
+under Link: `ctl_ext_link`). Platform: M-VAVE's supplies at boot (hal/fm1_power.h), `irq_save` nests and clears ICFG
+bits 8+9 (cli alone lets the radio's priority-7 IRQs hit a switched-off flash), `fm1_irq_unmask`, `fl_uid_ram`,
+`radio_quiet` (timer counts ms only, no render, ~1 s at the radio's start), NW_OUT_TAP in usb.c. RAM 96.5 of 96 KB:
+`sector_load.buf` and `midi_part` moved to app.ld's new `.spare` (NOINIT after the reset records, zeroed at boot).
+Joining a network: `tools/obervave_wifi.py join SSID PASS` over USB (SysEx F0 7D 4E 57, Arctic's protocol); a
+WebMIDI page for it is the next idea. Checked on the user's FM-1: joined "the home Wi-Fi", Link packets
+(`_asdp_v`) seen from the PC (multicast 224.76.78.75:20808), Link with the phone works. The stacks answer ping only
+in HOTSPOT. tests/network_page.txt (the host: "NO RADIO IN THIS BUILD").
+
 **3.9 (2026-12-12, tag v3.9, FM-1_9539, SMK-37 _9539; the user: an FM-1 beside a VIBE and a VIBE Micro "läuft auseinander"):**
 a sequencer started here with PLAY while a clock comes in locks to it too (`ctl_ext_lock` 2 in obv_seq.h's
 `ext_measure`: the distance at the first master quarter, `ext_ref`, is kept; before only a START set the lock and the

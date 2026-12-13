@@ -3,6 +3,31 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 4.0 – 2026-12-13
+
+- **Wi-Fi, Ableton Link and Bluetooth MIDI** (FM-1). The FM-1's chip has a radio that its own firmware never used;
+  OberVave now does. A new page under GLO, after SETUP: **NETWORK**, with three knobs:
+  - **WIFI** OFF / JOIN / HOTSPOT. **HOTSPOT**: the FM-1 is the network, no router needed; its name and password are
+    on the page, a phone or a laptop joins it. **JOIN**: the FM-1 joins your own Wi-Fi (2.4 GHz, WPA2). Give it the
+    network once from a computer over USB: `python3 tools/obervave_wifi.py join "NETWORK" "PASSWORD"` (needs mido and
+    python-rtmidi). It keeps only the WPA2 key made from the password, never the password, and joins again at every
+    start; `obervave_wifi.py status` shows the page's lines, `forget` forgets every network.
+  - **LINK** ON: **Ableton Link** with Live, Ableton Note and every Link app on the network (SETUP's SYNC shows it as
+    LINK, a fifth setting). The tempo goes both ways, PLAY starts on the session's next bar (alone: the next beat),
+    STOP from anyone stops all. The sequencer and the arps follow the session as they follow a MIDI clock, and CLK
+    OUT passes the session's clock on over USB-MIDI.
+  - **BT MIDI** ON: Bluetooth MIDI ("OberVave" and four digits): notes and CCs from a phone, a tablet or a computer.
+  - **MIDI over Wi-Fi** (RTP-MIDI, Apple's network session): with an address, OberVave looks for a session on the
+    network (Ableton Note: Settings, Link & MIDI; macOS: Audio MIDI Setup) and joins it. What OberVave sends over
+    USB-MIDI goes there and to Bluetooth too, and the notes coming in over USB or the TRS jack go on to both (THRU).
+  - The radio sleeps until you turn it on: an FM-1 that never does runs as 3.9. Turned on, the sound pauses for
+    about a second while the radio calibrates, and the radio comes back on by itself at the next start.
+  - The radio's software is Henri David's own stacks ([Optimist](https://github.com/w0ts/optimist)), as Charles
+    Vestal's [fm1-base](https://github.com/charlesvestal/fm1-base) carries them, wired to this platform the way
+    PolarPatch's [Arctic Scream](https://github.com/PolarPatch/Arctic-scream-FM-1) 2.1.9 did (its MIDI over Wi-Fi is
+    from PolarPatch's FM-1 Again). Thank you all.
+- The SMK-37 packages are 4.0 too, without the radio.
+
 ## 3.9 – 2026-12-12
 
 - **MIDI clock: the sequencer started by hand stays in time.** With a MIDI clock coming in (SYNC AUTO, USB or TRS),
