@@ -87,6 +87,8 @@ static int32_t tun16[128];                      /* (3.6) TUNING: each key's offs
 static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;   /* MIDI clock: frames per quarter, 0 = none */
 static volatile uint32_t ctl_ext_lock, ctl_ext_beats;   /* the transport came from the clock's START (its phase is locked
                                                  * on), and the master's quarters counted since (24 clocks each) */
+static volatile uint32_t ctl_ext_link;          /* (4.0) SYNC LINK: Ableton Link's pulses lead (obv_net.h); the clock out
+                                                 * goes on with them (no echo: they never came in over MIDI) */
 static volatile uint32_t ctl_clk_out;           /* (3.7) MIDI clock, start and stop go out (obv_seq.h) */
 static uint32_t ck_t0 __attribute__((unused)), ck_off;   /* this audio half's start (timer ticks) and the block's frame in it */
 static volatile uint32_t ctl_arp_restart, ctl_panic;

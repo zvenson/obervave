@@ -1,0 +1,18 @@
+# (4.0) the NETWORK page: GLO five times (GLOBAL, OUTPUT, SCALE, SETUP, NETWORK); WIFI to HOTSPOT, LINK on (SYNC LINK),
+# BLUETOOTH on. The host has no radio: the page says so; SETUP's SYNC shows LINK
+3000 btn 7
+3200 btn 7
+3400 btn 7
+3600 btn 7
+3800 btn 7
+4000 shot
+4200 enc 2 2
+4400 enc 3 1
+4600 enc 4 1
+5000 shot
+5200 btn 7
+5400 btn 7
+5600 btn 7
+5800 btn 7
+6000 shot
+6500 end

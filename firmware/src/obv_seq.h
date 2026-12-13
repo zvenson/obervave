@@ -284,7 +284,7 @@ static void ck_put(uint32_t st)
     ck_q[ck_w % CKQ].st = st;
     ck_w++;
 }
-static int ck_on(void) { return ctl_clk_out && !ctl_ext_quarter; }
+static int ck_on(void) { return ctl_clk_out && (!ctl_ext_quarter || ctl_ext_link); }
 static void ck_tick(uint32_t q, uint32_t beat, uint32_t run)   /* per block; beat: this block is one */
 {
     if (!ck_on()) { ck_acc = 0; ck_k = 0; return; }

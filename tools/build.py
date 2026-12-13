@@ -47,6 +47,7 @@ DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
 APP_CFLAGS = [os.environ.get("OBV_OPT", "-Os"), *CFLAGS[1:]]   # -Os as Dinghy: with -O2 (unity build, usb.c inside) the
                                     # FM-1's USB-MIDI IN babbled on the device (2026-10-13); OBV_OPT=-O2 to try again
+RADIO_INC = [f"-Ifirmware/radio/{d}" for d in ("include", "device", "chip", "ble", "wifi", "link")]   # (4.0: the radio, firmware/radio/)
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -166,7 +167,7 @@ def build_loader():
 # ---- app
 
 def build_app():
-    flags = [*APP_CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"']
+    flags = [*APP_CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", *RADIO_INC, f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"']
     if BOARD == "smk37":
         fam = os.environ.get("OBV_DATA_FAMILY", SMK_DATA_FAMILY)
         if not re.fullmatch(r"[A-Z0-9]{1,7}", fam):
@@ -248,6 +249,13 @@ def check(img, syms, dis, rt):
     ram = sym("_bss_end") - 0x01C08000
     pool = sym("_pool_end") - 0x01C20000
     notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 98304; pool {pool} B of 344064")
+    if sym("wifi_txb"):             # (4.0, Arctic Scream's / fm1-base's check) the Wi-Fi frame DMA reads main RAM
+        for n in ("wifi_txb", "wifi_rxb"):      # below 0x01C20000 only
+            mm = re.search(r"^([0-9a-f]+) .*\s([0-9a-f]+)\s+" + n + r"$", syms, re.M)
+            a, z = (int(mm.group(1), 16), int(mm.group(2), 16)) if mm else (0, 0)
+            if not (0x01C00000 <= a and a + z <= 0x01C20000):
+                errors.append(f"{n} at {a:#x} (+{z}): not in main RAM below 0x01C20000")
+        notes.append(f"the radio's frame buffers at {sym('wifi_txb'):#x} / {sym('wifi_rxb'):#x} (below 0x01C20000)")
     if ram > 96 * 1024:
         errors.append(f"RAM .data+.bss {ram} B > 96 KiB")
     return errors, notes

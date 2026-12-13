@@ -195,6 +195,16 @@ static void ui_page(const char *title, const knob_view_t *k, const char *note)
     cv_blit(0, 46);
 }
 
+static void ui_lines(const char *const *l, uint32_t n)   /* (4.0) the NETWORK page: its status lines where the scope
+                                                 * and the voice LEDs are */
+{
+    uint32_t i;
+    cv_begin(240, 90, C_SCOPE_BG);
+    for (i = 0; i < n; i++)
+        if (l[i][0]) cv_text(6, 4 + 21 * (int32_t)i, &FONT_S, l[i], i ? C_CREAM : C_AMBER);
+    cv_blit(0, 146);
+}
+
 static void ui_scope(const int16_t *s, uint32_t n)
 {
     uint32_t i;

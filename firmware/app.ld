@@ -33,6 +33,9 @@ SECTIONS
     .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); _bss_end = .; } > RAM
     .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
+    /* (4.0, as fm1-base's PLAT_SPARE) NOINIT's room after the records that must survive a reset: buffers of the main
+     * loop's only, zeroed at boot as .bss is (fm1_cstart), outside the 96 KiB (the radio took that room) */
+    .spare (NOLOAD) : { . = ALIGN(4); _spare_start = .; *(.spare*) . = ALIGN(4); _spare_end = .; } > NOINIT
     _guard0 = 0x01C74000; _ustack_lo = 0x01C74100; _ustack_top = 0x01C7A000;
     _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
     /DISCARD/ : { *(.comment) *(.note*) }

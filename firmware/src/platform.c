@@ -113,6 +113,15 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #if BOARD_SMK37 && FELUCCA_UART
 #error "BOARD_SMK37: no UART MIDI IN (RX on PH8, a key-matrix row on the SMK)"
 #endif
+#ifndef OBV_RADIO
+#define OBV_RADIO (!BOARD_SMK37)                /* (4.0) Bluetooth MIDI, Wi-Fi, Ableton Link: the FM-1 (obv_radio.h) */
+#endif
+#if OBV_RADIO
+static void nw_out_tap(uint32_t pkt);           /* MIDI out over the radio too (obv_radio.h) */
+#define NW_OUT_TAP(pkt) nw_out_tap(pkt)
+#define FL_UID 1                                /* (the radio's name and address: fl_uid_ram) */
+#include "fm1_power.h"                          /* (fm1-base's supplies and power setup, via Arctic Scream) */
+#endif
 #include "usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"                          /* (sloopDX's, after Felucca Salt: the ring read by content) */
@@ -141,6 +150,7 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
                              FL_IN(off, n, SLOTS_AT, SLOTS_AT + NBLOB * SLOT_SECT * 0x1000u))
 #endif
 #include "fm1_flash.h"
+#define SPARE __attribute__((section(".spare")))   /* (4.0) the main loop's buffers in NOINIT's room (app.ld) */
 static uint8_t flash_ok;
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
@@ -226,7 +236,7 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 }
 static int sector_load(uint32_t at, void *p, uint32_t n)   /* 0: loaded; else p is untouched */
 {
-    static uint8_t buf[SETTINGS_MAX];
+    static uint8_t buf[SETTINGS_MAX] SPARE;
     uint32_t h[3];
     if (!flash_ok || n > sizeof buf || st_read(at, h, sizeof h) || h[0] != SETTINGS_MAGIC || h[1] != n)
         return -1;
@@ -235,19 +245,57 @@ static int sector_load(uint32_t at, void *p, uint32_t n)   /* 0: loaded; else p 
     memcpy(p, buf, n);
     return 0;
 }
+#if OBV_RADIO
+/* (4.0) the radio's records sit in the settings sector after the settings (obv_radio.h): a settings save keeps them,
+ * a record's save keeps the settings. rs_sect: the sector's first RS_END bytes, read before the erase */
+#define RS_BLE_AT 0x800u
+#define RS_WIFI_AT 0xA00u
+#define RS_END 0xC00u
+#define RS_MAGIC 0x41524431u                    /* "ARD1" (Arctic Scream's, the same layout) */
+static uint8_t rs_sect[RS_END] __attribute__((section(".pool")));
+#endif
 static int sector_save(uint32_t at, const void *p, uint32_t n)   /* p in RAM, n <= SETTINGS_MAX */
 {
     uint32_t h[3] = {SETTINGS_MAGIC, n, 0}, took;
     int rc;
     if (!flash_ok || n > SETTINGS_MAX)
         return -1;
+#if OBV_RADIO
+    if (at == SETTINGS_AT) {                    /* (the radio's records, kept) */
+        if (n + sizeof h > RS_BLE_AT || st_read(at + RS_BLE_AT, rs_sect + RS_BLE_AT, RS_END - RS_BLE_AT))
+            return -1;
+    }
+#endif
     h[2] = crc32(p, n);
     if ((rc = fl_erase4k(at, &took)) != 0)
         return rc;
     if ((rc = fl_write(at + sizeof h, p, n)) != 0)
         return rc;
+#if OBV_RADIO
+    if (at == SETTINGS_AT && (rc = fl_write(at + RS_BLE_AT, rs_sect + RS_BLE_AT, RS_END - RS_BLE_AT)) != 0)
+        return rc;
+#endif
     return fl_write(at, (const uint8_t *)h, sizeof h);   /* the header last: a cut save stays invalid */
 }
+#if OBV_RADIO
+static int rs_record_save(uint32_t at, const void *src, uint32_t len)   /* a radio record into the settings sector */
+{
+    uint32_t h[3] = {RS_MAGIC, len, 0}, took;
+    int rc;
+    if (st_read(SETTINGS_AT, rs_sect, RS_END))
+        return -9;
+    h[2] = crc32(src, len);
+    memset(rs_sect + at, 0xFF, 0x200u);
+    memcpy(rs_sect + at, h, sizeof h);
+    memcpy(rs_sect + at + sizeof h, src, len);
+    if ((rc = fl_erase4k(SETTINGS_AT, &took)) != 0)
+        return rc;
+    if ((rc = fl_write(SETTINGS_AT + 12u, rs_sect + 12u, RS_END - 12u)) != 0)   /* (the settings' header last, as ever) */
+        return rc;
+    return fl_write(SETTINGS_AT, rs_sect, 12u);
+}
+#include "obv_radio.h"
+#endif
 static int settings_load(void *p, uint32_t n) { return sector_load(SETTINGS_AT, p, n); }
 static int settings_save(const void *p, uint32_t n) { return sector_save(SETTINGS_AT, p, n); }
 /* blob i (0..NBLOB-1): one more sector each, the same format (OberVave: a sequencer pattern) */
@@ -375,6 +423,15 @@ void fm1_timer5_irq(void)
     static uint32_t sub, owed, last, acc;
     uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
     fm1_timer5_ack();
+#if OBV_RADIO
+    if (radio_quiet) {                          /* (4.0, Arctic Scream's: the radio calibrating: the milliseconds only,
+                                                 * little code fetched from the flash) */
+        acc += t0 - last;
+        last = t0;
+        while (acc >= 1000u * FM1_TICKS_PER_US) acc -= 1000u * FM1_TICKS_PER_US, fm1_ms++;
+        return;
+    }
+#endif
     fm1_input_tick();
 #ifdef APP_TICK_HOOK
     APP_TICK_HOOK(t0);                          /* (the app's 10 kHz: OberVave's MIDI clock out) */
@@ -438,6 +495,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
         UAC_ONLY(uac_render_start());
+#if OBV_RADIO
+        if (!radio_quiet)                       /* (4.0: the radio calibrating: silence, nothing read from the flash) */
+#endif
         app_audio(o, HALF_FRAMES);
         {
             static int32_t master_last = 2048;  /* (the gain glides from the last half's: no click a knob step) */
@@ -462,6 +522,9 @@ static void platform_poll(void)
     int32_t a;
     fm1_wdt_feed();
     usb_retry(fm1_ms);
+#if OBV_RADIO
+    radio_poll();                               /* (4.0: Bluetooth MIDI, Wi-Fi, Link: once turned on) */
+#endif
     ota_service();
     if (usb.ota_req) {
         usb.ota_req = 0;
@@ -538,7 +601,7 @@ void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
     extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
-    extern uint32_t _c1_start[], _c1_end[], _c1_load[];
+    extern uint32_t _c1_start[], _c1_end[], _c1_load[], _spare_start[], _spare_end[];
     uint32_t *s, *d, p3, boot_mode;
     fm1_time_init();
     fm1_reset_reason();
@@ -552,12 +615,29 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++) *d = 0;
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
+    for (d = _spare_start; d < _spare_end; d++) *d = 0;   /* (4.0: app.ld .spare) */
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
     for (s = _rt_load, d = _rt_start; d < _c1_start; s++, d++) *d = *s;
     for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++) *d = *s;   /* (3.8) the second core's loop */
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
     fm1_boot.p3_rst = (uint8_t)p3;
+#if OBV_RADIO
+    {                                           /* (4.0, as Arctic Scream 2.1.9 / fm1-base's main_fm1.c) M-VAVE's own supplies
+                                                 * and power setup before anything loads them: VDC14 1.60 V, SYSVDD 1.38 V
+                                                 * (read back, tried again), the 1.3 V supply on its DC-DC, VDDIO 3.2 V, the
+                                                 * Wi-Fi regulator automatic. At the boot loader's (1.40 V, 1.26 V) flash
+                                                 * fetches came back wrong under load with the radio on */
+        uint32_t f = irq_save(), k;
+        for (k = 0; k < 3u; k++) {
+            fm1_vdc14_raise(7);
+            fm1_sysvdd_raise(15);
+            if (fm1_vdc14() == 7u && fm1_sysvdd() == 15u) break;
+        }
+        (void)fm1_power_stock();
+        irq_restore(f);
+    }
+#endif
     if (boot_mode == BOOT_RECOVERY || recovery_key())
         recovery_main();                        /* OCT- at power-on: the USB rescue */
 #if BOARD_SMK37

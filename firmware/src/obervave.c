@@ -25,6 +25,12 @@ static void clk_tick(uint32_t now);
 #endif
 #define LCD_MIRROR 1                            /* (lcd.c: what is painted also goes to FM-1 Mirror – obv_mirror.h) */
 #include "platform.c"
+#ifndef OBV_RADIO
+#define OBV_RADIO 0                             /* (the host: no radio; the NETWORK page shows and does nothing) */
+#endif
+#ifndef SPARE
+#define SPARE                                   /* (the host: plain RAM) */
+#endif
 #include "obv_mirror.h"
 #include "obv_dsp.h"
 #include "obv_params.h"
@@ -73,11 +79,16 @@ static struct {
     uint8_t sc_key, sc_scale, sc_chord, sc_tun, sc_ok;   /* (3.6) the SCALE page: KEY 0..11, SCALE, CHORD, TUNING – obv_scale.h; ok: SC_OK */
     uint8_t clk_out, wheel, lights, su_ok;      /* (3.7) the SETUP page: MIDI clock out, the mod wheel's (CC 1) destination,
                                                  * the panel's backlight 0..3; ok: SU_OK. (SYNC is sync_int: 0 AUTO, 1
-                                                 * INTERNAL, 2 USB, 3 TRS) */
+                                                 * INTERNAL, 2 USB, 3 TRS, 4 LINK) */
+    uint8_t net_bt, net_ok;                     /* (4.0) the NETWORK page: BLUETOOTH on; ok: NET_OK. (WIFI's mode is the
+                                                 * radio's own record, LINK is SYNC LINK) */
 } set;
+#define SET_SIZE_37 ((uint32_t)((uint8_t *)&set.net_bt - (uint8_t *)&set))   /* (3.7-3.9's settings: without NETWORK) */
+#define NET_OK 0x40u
 #define SET_SIZE_36 ((uint32_t)((uint8_t *)&set.clk_out - (uint8_t *)&set))   /* (3.6's settings: without the SETUP page) */
 #define SU_OK 0x37u
-#define NSYNC 4u
+#define NSYNC 5u
+#define SYNC_LINK 4u                            /* (4.0) Ableton Link leads (obv_net.h) */
 #define SET_SIZE_35 ((uint32_t)((uint8_t *)&set.sc_key - (uint8_t *)&set))   /* (3.5's settings: the same, without the SCALE page) */
 #define MIDI_OUT_CH (set.midi_ch ? (set.midi_ch - 1u + seq_trk % NTRK) & 15u : 0u)   /* the keys go out on the track's MIDI channel (OMNI: 1) */
 #define RQT_OK 0xA5u
@@ -281,8 +292,8 @@ static void play_note(uint32_t on, uint32_t note, uint32_t vel, uint32_t part)
 
 /* ---- (3.7) the SETUP page (GLO: GLOBAL, OUTPUT, SCALE, SETUP): SYNC, CLOCK OUT, WHEEL, LIGHTS; its title: the version
  * and the battery. All asked for on GitHub (#27, #31, #34, #21 / #9, #16) */
-static const char *const SYNC_TAG[NSYNC] = {" AUTO", " INT", " USB", " TRS"};
-static const char *const SYNC_SAY[NSYNC] = {"SYNC AUTO: A MIDI CLOCK LEADS", "SYNC INTERNAL", "SYNC USB: ITS CLOCK LEADS", "SYNC TRS: ITS CLOCK LEADS"};
+static const char *const SYNC_TAG[NSYNC] = {" AUTO", " INT", " USB", " TRS", " LINK"};
+static const char *const SYNC_SAY[NSYNC] = {"SYNC AUTO: A MIDI CLOCK LEADS", "SYNC INTERNAL", "SYNC USB: ITS CLOCK LEADS", "SYNC TRS: ITS CLOCK LEADS", "SYNC LINK: ABLETON LINK LEADS"};
 #define NWHEEL 5u                               /* the mod wheel (CC 1): the LFO's depth as before, or a parameter */
 static const char *const WHEEL_NAME[NWHEEL] = {"LFO", "CUTOFF", "RESO", "ENV AMT", "LFO RATE"};
 static const uint8_t WHEEL_P[NWHEEL] = {P_MOD_DEPTH, P_CUTOFF, P_RESO, P_FENV_AMT, P_LFO_RATE};
@@ -292,7 +303,8 @@ static volatile uint32_t clk_n;                 /* (defined below, with midi_rt'
 static void sync_set(uint32_t m)
 {
     set.sync_int = (uint8_t)(m % NSYNC); set_dirty = 1; set_t = fm1_ms;
-    ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0;   /* (the tempo is measured again, by the one that leads now) */
+    ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0;
+    ctl_ext_link = set.sync_int == SYNC_LINK;   /* (the tempo is measured again, by the one that leads now) */
 }
 static void setup_apply(void)
 {
@@ -365,9 +377,20 @@ static const char *cores_say(void)              /* (3.8) SETUP opened: what the 
     return 0;
 #endif
 }
+/* (4.0) Ableton Link's pulses (obv_net.h al_tick, the main loop, up to 30 ms ahead): each handed to midi_rt at its
+ * time, as a MIDI clock's would be as it arrives */
+#ifndef OBV_HOST
+#define LINKQ 32u
+static struct { uint32_t due, st; } link_q[LINKQ];
+static volatile uint32_t link_w, link_r;
+#endif
 #ifndef OBV_HOST
 static void clk_tick(uint32_t now)              /* the 10 kHz timer: the clocks that are due go out (ck_put, obv_seq.h) */
 {
+    while (link_r != link_w && (int32_t)(now - link_q[link_r % LINKQ].due) >= 0) {
+        midi_rt(link_q[link_r % LINKQ].st | 0x200u);   /* (+0x200: from Link) */
+        link_r++;
+    }
     while (ck_r != ck_w && !midi_send_busy && (int32_t)(now - ck_q[ck_r % CKQ].due) >= 0) {
         midi_out_event(0xFu | ck_q[ck_r % CKQ].st << 8);
         ck_r++;
@@ -376,6 +399,7 @@ static void clk_tick(uint32_t now)              /* the 10 kHz timer: the clocks 
 #else
 static void clk_host(void) { while (ck_r != ck_w) { midi_send(ck_q[ck_r % CKQ].st, 0, 0); ck_r++; } }   /* (the host: printed) */
 #endif
+#include "obv_net.h"                            /* (4.0) NETWORK: Wi-Fi, Ableton Link, Bluetooth MIDI */
 static int rec_keys(void) { return !ed_patch(P_ARP_MODE)->v[P_ARP_MODE]; }   /* (feeding an arp: its notes are recorded) */
 
 /* ---- the mixer: the settings (saved) into the engine; mute and solo as one mask of silent tracks */
@@ -1088,6 +1112,13 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, set.clk_out ? "ON" : "OFF"); k[i].v = set.clk_out != 0; k[i].max = 1; }
             else if (i == 2) { scat(k[i].value, WHEEL_NAME[set.wheel % NWHEEL]); k[i].v = set.wheel % NWHEEL; k[i].max = NWHEEL - 1; }
             else { scat(k[i].value, LIGHTS_NAME[set.lights % NLIGHTS]); k[i].v = set.lights % NLIGHTS; k[i].max = NLIGHTS - 1; }
+        } else if (page == PG_NET && !layer && !SMK_PAD_HELD) {   /* (4.0) WIFI, LINK, BLUETOOTH: obv_net.h */
+            static const char *const NL[4] = {"WIFI", "LINK", "BT MIDI", ""};
+            k[i].label = NL[i];
+            k[i].present = i < 3;
+            if (i == 0) { scat(k[i].value, NW_NAME[clampi(nw_wifi, 0, NNW - 1)]); k[i].v = nw_wifi; k[i].max = NNW - 1; }
+            else if (i == 1) { scat(k[i].value, NW_LINK() ? "ON" : "OFF"); k[i].v = NW_LINK(); k[i].max = 1; }
+            else if (i == 2) { scat(k[i].value, nw_bt ? "ON" : "OFF"); k[i].v = nw_bt != 0; k[i].max = 1; }
         } else if (layer == L_EDIT || layer == L_FX || layer == L_GLO || layer == L_SAVE) {
             layer_knob(&k[i], i);
         } else if (seq_shown()) {
@@ -2124,9 +2155,10 @@ static void keys_in(uint32_t notes_only)
  * the beats and the master's phase with it: a page change lost the sync (issue: "browsing through pages") */
 static void midi_rt(uint32_t st)
 {
-    uint32_t trs = st >> 8, m = set.sync_int % NSYNC;   /* (+0x100: from the TRS jack, midi_uart.c) */
+    uint32_t src = st >> 8, m = set.sync_int % NSYNC;   /* (+0x100: from the TRS jack, midi_uart.c; +0x200: Link, obv_net.h) */
     st &= 0xFFu;
-    if (m == 1u || (m == 2u && trs) || (m == 3u && !trs)) return;   /* SYNC INTERNAL; USB / TRS: only that one leads */
+    if (m == 1u || (m == 0u && src > 1u) || (m == 2u && src != 0u) || (m == 3u && src != 1u) || (m == SYNC_LINK && src != 2u))
+        return;                                 /* SYNC INTERNAL; AUTO: USB or TRS; USB / TRS / LINK: only that one leads */
     if (st == 0xF8u) {                      /* clock: 24 per quarter. The tempo from 4 quarters (96 clocks) in rendered
                                              * frames, rounded to 48 as our own (quarter_len); taken only when it moves
                                              * by more than 0.3 %: the clock's jitter must not wobble the steps */
@@ -2154,7 +2186,7 @@ static void midi_rt(uint32_t st)
 }
 
 static uint8_t midi_back[4];                    /* a message left for the main loop (app_idle met a program change) */
-static uint8_t midi_part[16][128];              /* a MIDI note's track by channel and note, from its note on (OMNI: the same
+static uint8_t midi_part[16][128] SPARE;              /* a MIDI note's track by channel and note, from its note on (OMNI: the same
                                                  * note on two channels can sound on two tracks) */
 static void midi_in(uint32_t notes_only)
 {
@@ -2162,7 +2194,8 @@ static void midi_in(uint32_t notes_only)
     for (;;) {
         uint32_t ch, kind;
         if (midi_back[3]) { st = midi_back[0]; d1 = midi_back[1]; d2 = midi_back[2]; midi_back[3] = 0; }
-        else if (!midi_get(&st, &d1, &d2)) break;
+        else if (midi_get(&st, &d1, &d2)) nw_thru(st, d1, d2);   /* (4.0: USB's and the jack's on to Wi-Fi and Bluetooth MIDI) */
+        else if (!nw_midi_in(&st, &d1, &d2)) break;   /* (4.0: Bluetooth MIDI, MIDI over Wi-Fi) */
         if (notes_only && (st & 0xF0u) == 0xC0u) {   /* a program change loads a sound: not in the middle of a draw */
             midi_back[0] = st; midi_back[1] = d1; midi_back[2] = d2; midi_back[3] = 1;
             break;
@@ -2324,7 +2357,7 @@ static void app_main(void)
                 psect[n].tag = PS_TAG;
             }
         set.version = 0;
-        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
+        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_37) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
             set_v3_t o3;
             memset(&set, 0, sizeof set);
@@ -2365,6 +2398,9 @@ static void app_main(void)
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
     if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
+    if (set.net_ok != NET_OK) { set.net_bt = 0; set.net_ok = NET_OK; }   /* (4.0: the radio off) */
+    ctl_ext_link = set.sync_int % NSYNC == SYNC_LINK;
+    nw_boot();                                  /* (4.0: the radio again, if it was left on; it starts 3 s in) */
     setup_apply();
     tun_apply();
     if (set.prog >= NPROG) set.prog = 0;
@@ -2396,12 +2432,14 @@ static void app_main(void)
             lcd_fill(0, 0, 240, 240, C_PANEL);
             dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; hints_key = leds_q = 0xFFFFFFFFu; scope_state = 1; t_scope = 0;
         }
+        nw_frame_poll();                        /* (4.0: a network from the computer, tools/obervave_wifi.py) */
         if (backup_poll()) { platform_poll(); continue; }   /* (3.5) a restore from the backup page: nothing else runs */
         platform_poll();
+        nw_tick();                              /* (4.0: Wi-Fi, Link, Bluetooth MIDI) */
 #ifdef OBV_HOST
         clk_host();
 #endif
-        { static uint32_t pg_was; if (page != pg_was) { pg_was = page; if (page == PG_SETUP && cores_say()) say(cores_say()); } }
+        { static uint32_t pg_was; if (page != pg_was) { if (page == PG_NET || pg_was == PG_NET) t_scope = 0, scope_state = 1; pg_was = page; if (page == PG_SETUP && cores_say()) say(cores_say()); } }
         if (set.link == 2u) { link_control(); continue; }   /* (3.4) VIBE LINK CONTROL: the panel is the VIBE's */
 
         keys_in(0);
@@ -2470,7 +2508,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : page == PG_SETUP && !BOARD_SMK37 ? PG_NET : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP, 4.0: NETWORK, the FM-1's) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -2533,8 +2571,10 @@ static void app_main(void)
             else np = PG_ARP;
         }
         if (b & (1u << BTN_PLAY)) {             /* start from step 1 / stop (a take ends with it) */
-            if (ctl_seq_run) { ctl_seq_run = 0; rec = REC_OFF; rec_wait = 0; }   /* (the stop ends REC, armed too: the pads start / stop again) */
-            else {
+            if (ctl_seq_run) { ctl_seq_run = 0; rec = REC_OFF; rec_wait = 0; (void)al_play(0); }   /* (the stop ends REC, armed too: the pads start / stop again; SYNC LINK: the session's) */
+            else if (al_play(1)) {              /* (4.0) SYNC LINK: at the session's next bar (its START comes through midi_rt) */
+                if (rec == REC_READY) rec_begin();
+            } else {
                 if (rec == REC_READY) { rec_begin(); ctl_count = set.click % NCLICK == CLICK_COUNT; }
                 ctl_seq_restart = 1; ctl_seq_run = 1;
             }
@@ -2655,6 +2695,9 @@ static void app_main(void)
                 else set.lights = (uint8_t)clampi((int32_t)(set.lights % NLIGHTS) + d, 0, NLIGHTS - 1);
                 setup_apply();
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_NET && !layer && !SMK_PAD_HELD) {   /* (4.0) */
+                nw_turn(k, e);
+                set_dirty = 1; set_t = fm1_ms;
             } else if (is_seq_page(page) && !layer && step_held < 0) {   /* the full-screen sequencer's view */
                 seq_view_turn(k, e);
                 dirty_steps = 1;
@@ -2751,7 +2794,7 @@ static void app_main(void)
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
-        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_SETUP);
+        fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_NET);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot);
 #if BOARD_SMK37
         smk_leds();                             /* the step pads, FADER BANK, < > */
@@ -2838,12 +2881,22 @@ static void app_main(void)
             else
 #endif
             if (seq_shown() || rec || rec_down || layer) draw_hints();   /* the sequencer's hints instead of the voice LEDs */
+            else if (page == PG_NET) leds_q = 0xFFFFFFFFu;   /* (4.0: its lines there; the LEDs anew after it) */
             else if (q != leds_q) { leds_q = q; draw_leds(); }
             if (page == PG_GLOBAL && fm1_ms - t_page >= 250u) dirty_page = 1;
         }
         if (seq_shown() || rec) {               /* the sequencer's strip instead of the scope */
             if (ui_seq_ticks != ticks_seen) { ticks_seen = ui_seq_ticks; dirty_steps = 1; }
             if (dirty_steps && fm1_ms - t_steps >= 30u) { dirty_steps = 0; t_steps = fm1_ms; draw_steps(); }
+        } else if (page == PG_NET && !layer) {  /* (4.0) the radio's state where the scope is, twice a second */
+            if (fm1_ms - t_scope >= 500u) {
+                static char a[48], b2[48], c[48], d[48];
+                const char *L[4] = {a, b2, c, d};
+                t_scope = fm1_ms;
+                nw_status(a, b2, c, d);
+                ui_lines(L, 4);
+                scope_state = 1;
+            }
         } else if (scope_state == 3u && fm1_ms - t_scope >= 50u) {
             uint32_t v, best = 0, bl = 0;
             t_scope = fm1_ms;

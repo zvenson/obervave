@@ -138,6 +138,22 @@ static RAMFN uint32_t fl_jedec_ram(void)                 /* expect 0x856014 (FL_
     return id;
 }
 
+/* (OberVave 4.0, Arctic Scream 2.1.9's, from felucca-bsp chip/fm1_flash.h, MPL-2.0 there: the radio's name and
+ * address) the part's factory unique ID (0x4B, four dummy bytes): dst (RAM) gets 16 bytes. Only with FL_UID defined */
+#ifdef FL_UID
+static RAMFN int fl_uid_ram(uint8_t *dst)
+{
+    fl_saved_t s; uint32_t i;
+    { int rc = fl_enter(&s); if (rc) return rc; }
+    fl_cs(0);
+    for (i = 0; i < 5u; i++) fl_tx(i ? 0 : 0x4B);
+    for (i = 0; i < 16u; i++) dst[i] = fl_rx();
+    fl_cs(1);
+    fl_exit(&s);
+    return 0;
+}
+#endif
+
 static RAMFN uint32_t fl_status_ram(void)                /* SR1 | SR2 << 8 */
 {
     fl_saved_t s; uint32_t v;
@@ -209,8 +225,23 @@ static void fl_plain_window_init(void)
     __asm__ volatile("csync\n\tsti" ::: "memory");
 }
 
-static inline uint32_t irq_save(void) { __asm__ volatile("cli" ::: "memory"); return 0; }
-static inline void irq_restore(uint32_t f) { (void)f; __asm__ volatile("csync\n\tsti" ::: "memory"); }
+/* (OberVave 4.0, Arctic Scream 2.1.9's, as fm1-base's felucca-bsp fm1_flash_access.h) It nests: the caller's ICFG is
+ * kept and given back, so a lock inside an interrupt, or where they are already off, leaves them off (the radio's
+ * stacks lock inside their interrupts). Both global enables go off, bit 9 (cli's) and bit 8 (the SDK's
+ * local_irq_save's): cli alone does not hold the radio's priority-7 interrupts away from the flash while it is off */
+static inline uint32_t irq_save(void)
+{
+    uint32_t f;
+    __asm__ volatile("%0 = icfg" : "=r"(f));
+    __asm__ volatile("icfg = %0" ::"r"(f & ~0x300u) : "memory");
+    __asm__ volatile("csync" ::: "memory");
+    return f;
+}
+static inline void irq_restore(uint32_t f)
+{
+    __asm__ volatile("csync" ::: "memory");
+    __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
+}
 
 static int fl_erase4k(uint32_t off, uint32_t *took_us)
 {
