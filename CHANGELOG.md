@@ -3,6 +3,29 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 4.1 – unreleased
+
+From a player with two FM-1s who asked for more filters and for ducking. Thank you.
+
+- **Six new filter types** (FILTER, TYPE), after SEM:
+  - **NOTCH 2, NOTCH 3**: two or three notches; **BP 2, BP 3**: two or three bands. They sit evenly spaced around the
+    cutoff, and MORPH (FILTER +, KNOB 4) becomes **WIDTH**: 0.3 to 4.3 octaves from one to the next. CUTOFF, the filter
+    envelope, the LFO and key tracking move them together, RESO makes them narrower.
+  - **LO SHLF, HI SHLF**: a low and a high shelf at the cutoff. MORPH becomes **GAIN**, -18 to +18 dB (the middle is
+    flat); RESO adds a bump at the corner. A boost lowers the whole sound by half as much, so it does not just overdrive.
+- **SIDECHAIN**: ducking, a new row of the MIXER after MASTER. **SOURCE** is the track that pushes the rest down, or
+  any mix of A, B, C and D; **DUCK** how far, up to -36 dB; **RELEASE** how fast it comes back, 20 to 785 ms.
+  - The source track itself is not ducked. The other tracks and every effect's return are, reverb tails too; MASTER's
+    COMP comes after it.
+  - A muted source still ducks: mute the kick and only its pumping stays.
+  - Switch sources while you play: hold GLO, the first four black keys turn A, B, C and D on and off as a source. A
+    source has a K in the mixer. Each pattern saves its own setting.
+- **Quiet sounds are cleaner.** The output stage dropped two bits before its last step, so releases and tails faded out
+  in coarse steps. They are kept now: 8 to 10 dB less noise and distortion on quiet notes. Loud ones sound as before.
+- MORPH glides as CUTOFF does.
+- **If you automate the filter's TYPE by MIDI (CC 34):** the knob now spans twelve types, so the same CC value can pick
+  another type than before. Saved sounds and patterns keep theirs.
+
 ## 4.0 – 2026-12-13
 
 - **Wi-Fi, Ableton Link and Bluetooth MIDI** (FM-1). The FM-1's chip has a radio that its own firmware never used;

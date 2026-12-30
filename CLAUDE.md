@@ -132,6 +132,17 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
+**4.1 (in work, 2026-12-30, not on the device, not released; a hub user with two FM-1s asked for filters and ducking):**
+filter types 6-11 appended (`F_NT2 F_NT3 F_BP2 F_BP3 F_LSH F_HSH`): no new parameter (the name sits at v[NPARAM], a
+new one would move it in every saved patch), MORPH is WIDTH / GAIN there; bands 2 and 3 share their memory with the
+ladder (union in voice_t, cleared when `v->ft` changes); shelf = Simper's SVF mix (`shelf_block`). CC 34 (TYPE) now
+spans 12 types. SIDECHAIN (`duck_process`, obv_engine.h): mixer row 7, GLO + black keys 1-4 (`mix_key`); keys heard
+before fader and mute, their dry sound goes round the gain in bus[0]; `du_src` = DU_TAG | mask, in what was psnd_t's
+padding (380 bytes, asserted: a slot loads by its size) and at the end of the settings (`SET_SIZE_40`). Output stage and
+sends keep all bits (were `>> 2` first). Host: NOTCH 3 ~+4 % over LP24 with 8 voices; the chip's int64 cost is not
+measured: look at GLOBAL with NOTCH 3 and all effects. tests/sidechain_test.py. Measured, not done: DRIVE aliases
+(-24 dB inharmonic at C7, -34 without): oversampling or ADAA of `sat_in` would be the next step in sound.
+
 **4.0 (2026-12-13, tag v4.0, FM-1_9540, SMK-37 _9540 without the radio; the user on the FM-1: "funktioniert!"):** the radio,
 from Arctic Scream 2.1.9 (PolarPatch): Henri David's Optimist stacks via Charles Vestal's fm1-base unchanged in
 `firmware/radio/` (README there), glue `obv_radio.h` (Arctic's radio_arctic.c: plat_* for the stacks, the records

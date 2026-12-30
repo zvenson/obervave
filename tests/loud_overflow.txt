@@ -1,6 +1,6 @@
 # loud: DRIVE, RESO, the 12 dB band-pass, full reverb, 8-note clusters at 127 (the filter's and the reverb's products overflowed: sanitize.sh)
 3000 midi 0xC0 9 0
-3100 midi 0xB0 34 43
+3100 midi 0xB0 34 18
 3100 midi 0xB0 35 127
 3100 midi 0xB0 71 127
 3100 midi 0xB0 74 80

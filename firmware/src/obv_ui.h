@@ -469,7 +469,7 @@ static void ui_seq_track_row(uint32_t t, uint32_t sel, const char *title, uint16
 /* the mixer page's strip (instead of the scope and the voice lights): per track a column with its letter, its level
  * as a bar, its state (PLAY, STOP, NEXT, ENDS), MUTE and SOLO lit; the chosen track framed */
 static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const uint32_t *state, uint32_t sel, uint32_t blink,
-                         const uint8_t *meter)   /* (VIBE) meter: what each track plays now, 0..44 px */
+                         const uint8_t *meter, uint32_t keys)   /* keys: bit t ducks the others (4.1) */   /* (VIBE) meter: what each track plays now, 0..44 px */
 {
     static const char *const ST[5] = {"STOP", "PLAY", "NEXT", "ENDS", "OFF"};
     uint32_t t;
@@ -485,7 +485,8 @@ static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const
         cv_text(x + 11 - text_w(&FONT_S, tl) / 2, 5, &FONT_S, tl, C_PANEL);
         cv_rect(x + 26, 4, 8, 44, C_KNOB);                    /* the level */
         cv_rect(x + 26, 48 - h, 8, h, mute >> t & 1u || (solo && !(solo >> t & 1u)) ? C_KNOB_HI : c);
-        cv_rect(x + 2, 28, 18, 20, dim);
+        cv_rect(x + 2, 28, 18, 20, keys >> t & 1u ? C_AMBER : dim);
+        if (keys >> t & 1u) cv_text(x + 11 - text_w(&FONT_S, "K") / 2, 30, &FONT_S, "K", C_PANEL);
         {   /* (VIBE) the meter beside the level: green, from -6 dB amber, near full red */
             int32_t mh = meter[t] > 44u ? 44 : (int32_t)meter[t], j;
             cv_rect(x + 37, 4, 6, 44, C_KNOB);

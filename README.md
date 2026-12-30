@@ -67,7 +67,7 @@ drums included, is this firmware.
 | --- | --- |
 | **Voices** | 8, shared by the four tracks' sounds (as the originals' eight voice cards). POLY (round-robin, steals the oldest released), DUAL (2 detuned voices a note), UNISON (2-8 voices, detune and pan spread), MONO (last note, legato); a MONO or UNISON sound keeps its voices while the others play chords. Glide in every mode. |
 | **Oscillators** | 2 a voice: saw, pulse, saw+pulse, off. Pulse width and PWM. OSC 2: ±24 semitones, fine detune, hard sync to OSC 1, filter envelope to pitch (sync sweeps), X-MOD (OSC 2 → OSC 1 linear FM). Noise. PolyBLEP anti-aliasing, free-running phases. |
-| **Filter** | State-variable, trapezoidal: LP 12, HP 12, BP 12, notch, LP 24 (two cascaded), SEM (LP → notch → HP by MORPH). Cutoff, resonance with a soft, bounded self-oscillation, envelope amount (bipolar), key tracking, velocity, drive before the filter. |
+| **Filter** | State-variable, trapezoidal: LP 12, HP 12, BP 12, notch, LP 24 (a four-pole ladder), SEM (LP → notch → HP by MORPH), two or three notches or bands around the cutoff (MORPH = WIDTH), low and high shelf (MORPH = GAIN, ±18 dB). Cutoff, resonance with a soft, bounded self-oscillation, envelope amount (bipolar), key tracking, velocity, drive before the filter. |
 | **Envelopes** | Filter ADSR and amp ADSR with analog RC curves, 0.5 ms to 10 s. |
 | **LFO** | Triangle, saw, ramp, square, S&H, smooth random; 0.05 to 30 Hz; delay / fade-in; phase SYNC / FREE / SPREAD (an offset per voice). To pitch (OSC 1 / 2 / both), PWM, filter, amp. The mod wheel adds vibrato and filter. |
 | **Vintage** | Each of the 8 voice cards has its own small tune, cutoff and envelope offsets, plus a slow random walk on pitch, all scaled by one knob. SPREAD pans the cards like the originals' pan pots. |
@@ -88,7 +88,7 @@ while a layer is held locks it open; its button lets it go.
 
 | Hold | Keys | KNOB 1 · 2 · 3 · 4 | Tap |
 | --- | --- | --- | --- |
-| **GLO** | white 1-4 (F3 .. B3): start / stop track A-D on the bar (REC lit: record it); 5-8: mute A-D; 9-12: solo A-D; G5: tap tempo | - | GLOBAL (TEMPO, CLICK, MIDI CH, TUNE; the CPU time and the sync in its title) / OUTPUT (VOICE is under EDIT since 3.3, after OSC 2) / SCALE (KEY, SCALE, CHORD: every note a chord, TUNING: microtonal) / SETUP (SYNC, CLK OUT: MIDI clock out, WHEEL: the mod wheel's destination, LIGHTS: the panel's backlight; the version and the battery in its title) / NETWORK (FM-1: WIFI OFF / JOIN / HOTSPOT, LINK: Ableton Link, BT MIDI; the radio's state below the knobs) |
+| **GLO** | white 1-4 (F3 .. B3): start / stop track A-D on the bar (REC lit: record it); 5-8: mute A-D; 9-12: solo A-D; G5: tap tempo; the first four black keys: A-D as SIDECHAIN source | - | GLOBAL (TEMPO, CLICK, MIDI CH, TUNE; the CPU time and the sync in its title) / OUTPUT (VOICE is under EDIT since 3.3, after OSC 2) / SCALE (KEY, SCALE, CHORD: every note a chord, TUNING: microtonal) / SETUP (SYNC, CLK OUT: MIDI clock out, WHEEL: the mod wheel's destination, LIGHTS: the panel's backlight; the version and the battery in its title) / NETWORK (FM-1: WIFI OFF / JOIN / HOTSPOT, LINK: Ableton Link, BT MIDI; the radio's state below the knobs) |
 | **SEQ** | steps 1-16 of the page (tap: set with the last note or chord / clear; hold + a later step: one long note); black keys F#3 .. A#4: page 1-8 | NOTE · DIV · SWING · LENGTH; a step held: NOTE · LEVEL · RATCHET · GATE | the sequencer (full screen); again: its next view |
 | **EDIT** | erase that note (playing: as the playhead passes) | SHIFT · LENGTH x2 / 1/2 · TRANSPOSE | OSC / FILTER pages; in STEPS: clear the step |
 | **SAVE** | with SELECT pressed: a random sound | - | MEMORY (see below); there: do the chosen action |
@@ -99,7 +99,7 @@ while a layer is held locks it open; its button lets it go.
   the MIXER the next pattern (on the bar), elsewhere the tempo; **SELECT held** in STEPS shows STEP+, pressed on
   GLOBAL it switches SYNC (AUTO: a MIDI clock leads; INTERNAL: ignored; USB / TRS: only that one's clock). **OCT- / OCT+** the octave (both: 0).
 - **HOME** PERFORM (CUTOFF, RESO, ENV AMT, RELEASE); again: the **MIXER**; there, again: its next row (LEVEL, PAN,
-  SEND CHORUS, SEND DELAY, SEND REVERB, SEND DRIVE, MASTER). KNOB 1-4 are tracks A-D in the row (MASTER: VOLUME, DJ
+  SEND CHORUS, SEND DELAY, SEND REVERB, SEND DRIVE, MASTER, SIDECHAIN). KNOB 1-4 are tracks A-D in the row (MASTER: VOLUME, DJ
   FILTER, DRIVE, COMP); under them each track's level, a meter, PLAY / STOP and its mute and solo.
 - **PLAY** starts the tracks that are on from step 1 / stops (the light flashes on the beat). **REC** playing:
   record the chosen track now / stop; stopped: armed, the first note starts (CLICK on COUNT-IN: PLAY counts in a

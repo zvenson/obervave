@@ -24,8 +24,8 @@ typedef struct {
     env_t fe, ae;
     svf_state_t f1;
     svf_coef_t c1;
-    lad_state_t lad;                            /* the 24 dB ladder */
-    lad_coef_t lc;
+    union { lad_state_t lad; svf_state_t fx[2]; };   /* the 24 dB ladder, or (4.1) the 2nd and 3rd band: never both */
+    union { lad_coef_t lc; svf_coef_t cx[2]; };
     uint32_t inc1, inc2, pw1, pw2;              /* this block's oscillator settings */
     int32_t amp0, amp1;                         /* Q15 at the block's start and end */
     int32_t pitch16, target16;                  /* Q16 semitones: the glide */
@@ -38,6 +38,7 @@ typedef struct {
     uint8_t note, vel, gate;                    /* gate: the key (or the arp) holds it */
     uint8_t part;                               /* the track whose sound it is, 0..3 */
     uint8_t grp;                                /* a card of its sound's MONO / UNISON group */
+    uint8_t ft;                                 /* the filter type its states belong to */
 } voice_t;
 
 /* four sounds, one per track (A's also sets the effects). The main loop writes, the ISR reads. */
@@ -52,7 +53,7 @@ static volatile uint32_t ctl_mix_off;           /* bit t: track t silent (muted,
 /* the next pattern's mixer, drive and master, prepared by the main loop with the pattern (pat_q), taken by the ISR on
  * the downbeat it swaps the pattern in: the mix changes with the first note, not a frame later */
 typedef struct { uint8_t lvl[NPART], cho[NPART], dly[NPART], rev[NPART], drv[NPART]; int8_t pan[NPART]; uint32_t off;
-                 uint8_t dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp; } mxq_t;
+                 uint8_t dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp, du_src, du_amt, du_rel; } mxq_t;
 static mxq_t mx_q;
 static volatile uint32_t ctl_mx_swap;
 static voice_t vc[NV];
@@ -114,7 +115,8 @@ typedef struct {
     int32_t lfo_val;                            /* this block, Q15 */
     int32_t last_pitch16;                       /* where a glide starts from */
     int32_t fenv_amt, keytrk, velflt, lfo_pd, lfo_fd, lfo_pwd, lfo_ad, wheel_q, bend8, env_o2, det_fine8;
-    int32_t lvl1, lvl2, lvln, drive_q12, reso_k, lad_k, vint, sus_f, sus_a, gain_q12, morph_q;
+    int32_t lvl1, lvl2, lvln, drive_q12, reso_k, lad_k, vint, sus_f, sus_a, gain_q12;
+    int32_t morph_sm, band8, sh_k, sh_cut, sh0, sh1, sh2;   /* MORPH (4.1: also WIDTH / GAIN) slewed (Q8), the bands' distance (Q8 semitones), the shelf */
     int32_t cut_sm, reso_sm;                    /* CUTOFF and RESO slewed (Q8), ~25 ms: a CC sweep in semitone steps glides */
     int32_t bend_sm;                            /* the bend slewed (Q16 semitones), ~6 ms: a wheel in coarse steps glides */
     uint32_t pw1_base, pw2_base, w1, w2, ftype, sync_on, xmod_q, glide_k;
@@ -594,6 +596,23 @@ static void lfo_tick(part_t *g)
 /* ---- one control block for a voice: pitch, cutoff, envelopes, amp */
 static int32_t vol_q12;                         /* the output stage: CC 7 (each sound's VOLUME is in its voices) */
 
+/* (4.1) a shelf from the SVF (Simper): y = m0 in + m1 bp + m2 lp, GAIN +-18 dB, half of a boost taken back over all, so
+ * the shelf does not just push the voice into its rails. RESO: the bump at the corner */
+static void shelf_block(part_t *g)
+{
+    int32_t l = ((g->morph_sm - 64 * 256) * 1531) >> 8;   /* log2(A) Q16, A = 10^(dB/40): +-1.5 octaves = +-18 dB */
+    int32_t A = exp2_q14(l) >> 2, c = l > 0 ? (int32_t)((4096u * 4096u) / (uint32_t)A) : 4096, A2 = (A * A) >> 12;
+    int32_t k = 5793 - g->reso_sm * 4345 / (127 * 256), kc = (k * c) >> 12;   /* Q 0.7 .. 2.8 */
+    g->sh_k = k;
+    g->sh_cut = (l * 6) >> 8;                   /* the corner moved by sqrt(A), Q8 semitones: the cutoff = the slope's middle */
+    if (g->ftype == F_LSH) {
+        g->sh_cut = -g->sh_cut;
+        g->sh0 = c; g->sh1 = (kc * (A - 4096)) >> 12; g->sh2 = ((A2 - 4096) * c) >> 12;
+    } else {
+        g->sh0 = (A2 * c) >> 12; g->sh1 = (((kc * (4096 - A)) >> 12) * A) >> 12; g->sh2 = ((4096 - A2) * c) >> 12;
+    }
+}
+
 static void block_globals(part_t *g)            /* a sound's derived numbers, once per block */
 {
     const uint8_t *pv = g->p->v;
@@ -631,7 +650,9 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     g->w1 = pv[P_O1_WAVE];
     g->w2 = pv[P_O2_WAVE];
     g->ftype = pv[P_FTYPE];
-    g->morph_q = pv[P_FMORPH];                  /* SEM: 0 LP, 64 notch, 127 HP */
+    g->morph_sm += ((pv[P_FMORPH] << 8) - g->morph_sm) >> 6;   /* SEM: 0 LP, 64 notch, 127 HP (4.1: slewed as CUTOFF, no steps) */
+    if (g->ftype >= F_LSH) shelf_block(g);
+    else g->band8 = 4 * 256 + ((g->morph_sm * 97) >> 8);   /* 4 .. 52 semitones from band to band */
     g->sync_on = pv[P_SYNC];
     d = pv[P_XMOD]; g->xmod_q = (uint32_t)((d * d) >> 7);
     g->glide_k = GLIDE_K[pv[P_GLIDE]];
@@ -697,8 +718,18 @@ static void voice_block(voice_t *v, uint32_t card)
         + ((int32_t)v->note - 60) * g->keytrk * 2 + (((int32_t)v->vel - 64) * g->velflt >> 1)
         + ((lfo * g->lfo_fd * 97) >> 15) + ((lfo * g->wheel_q * 48) >> 15) + ((VINT_CUT8[card % NCARD] * vint) >> 7)
         + ((v->drift * vint) >> 7);             /* the vintage walk on the cutoff too: ~1/4 semitone at the default */
+    if (v->ft != g->ftype) {                    /* (the ladder's states are the bands' too: none of one into the other) */
+        if (g->ftype >= F_NT2 || (v->ft >= F_NT2 && g->ftype == F_LP24)) v->fx[0].ic1 = v->fx[0].ic2 = v->fx[1].ic1 = v->fx[1].ic2 = 0;
+        v->ft = (uint8_t)g->ftype;
+    }
     if (g->ftype == F_LP24) lad_coef(&v->lc, cut, g->lad_k);
-    else svf_coef(&v->c1, cut, g->reso_k);
+    else if (g->ftype >= F_LSH) svf_coef(&v->c1, cut + g->sh_cut, g->sh_k);
+    else if (g->ftype >= F_NT2) {               /* two bands: half the distance below and above the cutoff; three: one on it */
+        int32_t three = g->ftype == F_NT3 || g->ftype == F_BP3, lo = cut - (three ? g->band8 : g->band8 / 2);
+        svf_coef(&v->c1, lo, g->reso_k);
+        svf_coef(&v->cx[0], lo + g->band8, g->reso_k);
+        if (three) svf_coef(&v->cx[1], lo + 2 * g->band8, g->reso_k);
+    } else svf_coef(&v->c1, cut, g->reso_k);
     /* amp */
     velg = 32767 - ((((127 - (int32_t)v->vel) * (int32_t)pv[P_VEL_AMP]) >> 7) * 258);
     trem = 32767 - (((32767 - lfo) * g->lfo_ad) >> 8);
@@ -715,7 +746,7 @@ static void voice_render(voice_t *v, int32_t *out)
     uint32_t i, inc1 = v->inc1, inc2 = v->inc2, pw1 = v->pw1, pw2 = v->pw2, d1 = inc1 >> 15, d2 = inc2 >> 15;
     int32_t amp0 = v->amp0, da = v->amp1 - v->amp0, gl = v->gl, gr = v->gr, o2n = v->o2.prev;
     const part_t *g = &pt[v->part];
-    int32_t l1 = g->lvl1, l2 = g->lvl2, ln = g->lvln, drv = g->drive_q12, morph_q = g->morph_q;
+    int32_t l1 = g->lvl1, l2 = g->lvl2, ln = g->lvln, drv = g->drive_q12, morph_q = g->morph_sm;
     uint32_t ft = g->ftype, xq = g->xmod_q, sy = g->sync_on, ww1 = g->w1, ww2 = g->w2;
     int32_t hw1 = (ww1 & OSC_SAW ? -65536 : 0) + (ww1 & OSC_PLS ? -65536 : 0);
     int32_t hw2 = (ww2 & OSC_SAW ? -65536 : 0) + (ww2 & OSC_PLS ? -65536 : 0);
@@ -745,15 +776,26 @@ static void voice_render(voice_t *v, int32_t *out)
             case F_HP12: y = hp; break;
             case F_BP12: y = bp; break;
             case F_NOTCH: y = hp + lp; break;
-            case F_SEM: y = lp + (((hp - lp) * morph_q) >> 7); break;   /* the SEM's LP .. notch .. HP pot */
+            case F_SEM: y = lp + (int32_t)(((int64_t)(hp - lp) * morph_q) >> 15); break;   /* the SEM's LP .. notch .. HP pot */
+            case F_NT2: case F_NT3:             /* notches one after the other */
+                y = hp + lp;
+                svf_step(&v->cx[0], &v->fx[0], y, &lp, &bp, &hp); y = hp + lp;
+                if (ft == F_NT3) { svf_step(&v->cx[1], &v->fx[1], y, &lp, &bp, &hp); y = hp + lp; }
+                break;
+            case F_BP2: case F_BP3:             /* bands side by side */
+                y = bp;
+                svf_step(&v->cx[0], &v->fx[0], mix, &lp, &bp, &hp); y += bp;
+                if (ft == F_BP3) { svf_step(&v->cx[1], &v->fx[1], mix, &lp, &bp, &hp); y += bp; }
+                break;
+            case F_LSH: case F_HSH: y = (int32_t)(((int64_t)mix * g->sh0 + (int64_t)bp * g->sh1 + (int64_t)lp * g->sh2) >> 12); break;
             default: y = lp; break;
             }
         }
         y = sat_knee(y);
         amp = amp0 + ((da * (int32_t)i) >> 4);
-        y = (y * amp) >> 16;
-        out[2u * i] += (y * gl) >> 12;
-        out[2u * i + 1u] += (y * gr) >> 12;
+        y = (y * amp + 2048) >> 12;             /* (4.1: four bits more until the pan, and rounded: a quiet release does */
+        out[2u * i] += (y * gl + 32768) >> 16;  /* not end in steps, eight voices do not add up to an offset) */
+        out[2u * i + 1u] += (y * gr + 32768) >> 16;
     }
     (void)o2n;
 }
@@ -868,8 +910,39 @@ static void voices_render(const uint8_t *act, uint32_t na, uint32_t b)
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
 
+/* (4.1) SIDECHAIN: the chosen tracks (ctl_du_src, any of the four) push everything else down: the other tracks and all
+ * the effects' returns, before MASTER's own compressor. The key is heard before its fader and its mute, so a muted
+ * track still ducks. The chosen tracks' dry sound goes round the gain (in bus[0], free once it is mixed); choosing
+ * another one on the fly glides over a half. The gain moves in log2 per block, DUCK deep at -12 dBFS, none at -36 */
+static volatile uint8_t ctl_du_src, ctl_du_amt, ctl_du_rel;   /* (main loop writes) bit t: track t is a key; depth, release */
+static int32_t du_w[NPART], du_l;               /* how much of track t goes round the gain (Q12); the gain now, log2 Q16 <= 0 */
+static uint32_t du_pk, du_hold;                 /* the key's peak, held ~10 ms (between a bass's half waves) */
+static uint32_t duck_ms(uint32_t rel) { return ((uint32_t)exp2_q14((int32_t)rel * 2735) * 20u) >> 14; }   /* RELEASE: 20 .. 790 ms */
+static void duck_process(int32_t *out, const uint32_t *key, uint32_t on, uint32_t n)
+{
+    uint32_t b, i;
+    int32_t k = (exp2_q14(-(int32_t)ctl_du_rel * 2735) * 1190) >> 14, g0 = exp2_q14(du_l);
+    for (b = 0; b < n; b += CTL) {
+        uint32_t pk = on ? key[b / CTL] : 0u;
+        int32_t t, g1;
+        if (pk >= du_pk || !du_hold) { du_pk = pk; du_hold = 28; } else du_hold--;
+        t = clampi((log2_q16(du_pk + 1u) - (9 << 16)) >> 2, 0, 65536);   /* -36 .. -12 dBFS */
+        t = -(int32_t)(((int64_t)t * ctl_du_amt * 3096) >> 16);          /* 127: -36 dB */
+        if (t < du_l) du_l += (t - du_l) >> 2;  /* down in ~1.5 ms */
+        else { du_l += (int32_t)(((int64_t)(t - du_l) * k) >> 16) + 1; if (du_l > t) du_l = t; }
+        g1 = exp2_q14(du_l);
+        for (i = 0; i < CTL; i++) {
+            int32_t g = g0 + (((g1 - g0) * (int32_t)i) >> 4);
+            out[2u * (b + i)] = (int32_t)(((int64_t)out[2u * (b + i)] * g) >> 14);
+            out[2u * (b + i) + 1u] = (int32_t)(((int64_t)out[2u * (b + i) + 1u] * g) >> 14);
+        }
+        g0 = g1;
+    }
+}
+
 static void engine_audio(int32_t *out, uint32_t n)
 {
+    uint32_t key[HALF_FRAMES / CTL], du_src, du_on = 0;
     uint32_t b, v, i, p, used = 0, na;
     uint8_t act[NV];
     static int32_t sc_prev;
@@ -898,7 +971,19 @@ static void engine_audio(int32_t *out, uint32_t n)
         }
         voices_render(act, na, b);
     }
+    du_src = ctl_du_amt ? ctl_du_src : 0u;      /* (after the voices: seq_tick may have swapped the mix) */
+    for (p = 0; p < NPART; p++) if (du_w[p] || (du_src >> p & 1u)) du_on = 1;
+    if (du_on)
+        for (b = 0; b < n; b += CTL) {
+            uint32_t pk = 0;
+            for (p = 0; p < NPART; p++)
+                if ((du_src & used) >> p & 1u)
+                    for (i = 2u * b; i < 2u * (b + CTL); i++) { int32_t x = bus[p][i]; if (x < 0) x = -x; if ((uint32_t)x > pk) pk = (uint32_t)x; }
+            key[b / CTL] = pk;
+        }
     for (p = 0; p < NPART; p++) {               /* the mixer */
+        int32_t w = du_w[p], dw = ((du_src >> p & 1u ? 4096 : 0) - w) / (int32_t)(n / CTL);
+        du_w[p] = du_src >> p & 1u ? 4096 : 0;
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
         uint32_t pos = (uint32_t)(clampi(ctl_mix_pan[p], -64, 64) + 64);
         if (!(used >> p & 1u)) { mix_g[p] = target; continue; }
@@ -916,16 +1001,22 @@ static void engine_audio(int32_t *out, uint32_t n)
             uint32_t al = (uint32_t)(l < 0 ? -l : l), ar = (uint32_t)(r < 0 ? -r : r);
             if (al > pk) pk = al;
             if (ar > pk) pk = ar;
-            out[2u * i] += l; out[2u * i + 1u] += r;
+            if (du_on) {                        /* a key's dry sound: round the duck, collected in bus[0] */
+                int32_t kl = (int32_t)(((int64_t)l * w) >> 12), kr = (int32_t)(((int64_t)r * w) >> 12);
+                if (!p) { bus[0][2u * i] = kl; bus[0][2u * i + 1u] = kr; }
+                else { bus[0][2u * i] += kl; bus[0][2u * i + 1u] += kr; }
+                out[2u * i] += l - kl; out[2u * i + 1u] += r - kr;
+                if (i % CTL == CTL - 1u) w += dw;
+            } else { out[2u * i] += l; out[2u * i + 1u] += r; }
             snd_c[i] += (m * sc) >> 7; snd_d[i] += (m * sd) >> 7; snd_r[i] += (m * sr) >> 7; snd_v[i] += (m * sv) >> 7;
         }
         if (pk > ui_trk_peak[p]) ui_trk_peak[p] = pk;
         }
     }
-    for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
-        int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
-        int32_t m = (l + r) >> 1;
+    for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip (4.1: all 16 bits reach it, it was 14) */
+        int32_t l = softclip((clampi(out[2u * i], -262144, 262143) * vol_q12 + 2048) >> 12);
+        int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) * vol_q12 + 2048) >> 12);
+        int32_t m = (l + r + (du_on ? bus[0][2u * i] + bus[0][2u * i + 1u] : 0)) >> 1;
         out[2u * i] = l;
         out[2u * i + 1u] = r;
         if (scope_state == 1u) {                /* armed: wait for a rising zero crossing */
@@ -938,13 +1029,16 @@ static void engine_audio(int32_t *out, uint32_t n)
         sc_prev = m;
     }
     for (i = 0; i < n; i++) {                   /* the sends at the output's scale (the effects work after the output stage) */
-        snd_c[i] = sat16((clampi(snd_c[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_d[i] = sat16((clampi(snd_d[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_r[i] = sat16((clampi(snd_r[i], -262144, 262143) >> 2) * vol_q12 >> 10);
-        snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
+        snd_c[i] = sat16((clampi(snd_c[i], -262144, 262143) * vol_q12 + 2048) >> 12);
+        snd_d[i] = sat16((clampi(snd_d[i], -262144, 262143) * vol_q12 + 2048) >> 12);
+        snd_r[i] = sat16((clampi(snd_r[i], -262144, 262143) * vol_q12 + 2048) >> 12);
+        snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) * vol_q12 + 2048) >> 12);
     }
     fx_process(out, snd_c, snd_d, snd_r, n);
     drive_process(out, snd_v, n);
+    if (du_on || du_l) duck_process(out, key, du_on, n);
+    if (du_on)                                  /* the keys: their own output stage, then in again before MASTER */
+        for (i = 0; i < 2u * n; i++) out[i] += softclip((clampi(bus[0][i], -262144, 262143) * vol_q12 + 2048) >> 12);
     master_process(out, n);
     for (i = 0; i < n && click_amp; i++) {     /* the click: after the effects, never recorded */
         int32_t c;

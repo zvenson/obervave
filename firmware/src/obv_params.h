@@ -32,7 +32,9 @@ enum {
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
        K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV };
 enum { W_OFF, W_SAW, W_PLS, W_BOTH };
-enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM, NFTYPE };   /* SEM: LP .. notch .. HP by MORPH */
+enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM,           /* SEM: LP .. notch .. HP by MORPH */
+       F_NT2, F_NT3, F_BP2, F_BP3, F_LSH, F_HSH, NFTYPE };      /* (4.1, appended: stored sounds keep their type) two / three notches or
+                                                 * bands, evenly spaced around the cutoff (MORPH = WIDTH), shelves (MORPH = GAIN) */
 enum { M_POLY, M_DUAL, M_UNISON, M_MONO };
 enum { L_TRI, L_SAW, L_RAMP, L_SQR, L_SH, L_RND };
 enum { LP_SYNC, LP_FREE, LP_SPREAD };
@@ -112,7 +114,8 @@ static const pdef_t PDEF[NPARAM] = {
 };
 
 static const char *const WAVE_NAME[4] = {"OFF", "SAW", "PULSE", "SAW+PLS"};
-static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM"};
+static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM",
+                                               "NOTCH 2", "NOTCH 3", "BP 2", "BP 3", "LO SHLF", "HI SHLF"};
 static const char *const MODE_NAME[4] = {"POLY", "DUAL", "UNISON", "MONO"};
 static const char *const LSHAPE_NAME[6] = {"TRI", "SAW", "RAMP", "SQUARE", "S&H", "RANDOM"};
 static const char *const LPHASE_NAME[3] = {"SYNC", "FREE", "SPREAD"};

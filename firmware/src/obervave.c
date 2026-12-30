@@ -82,7 +82,14 @@ static struct {
                                                  * INTERNAL, 2 USB, 3 TRS, 4 LINK) */
     uint8_t net_bt, net_ok;                     /* (4.0) the NETWORK page: BLUETOOTH on; ok: NET_OK. (WIFI's mode is the
                                                  * radio's own record, LINK is SYNC LINK) */
+    uint8_t du_src, du_amt, du_rel;             /* (4.1) SIDECHAIN: DU_TAG | bit t = track t is a key, DUCK, RELEASE */
 } set;
+#define SET_SIZE_40 ((uint32_t)((uint8_t *)&set.du_src - (uint8_t *)&set))   /* (4.0's settings: without SIDECHAIN) */
+#define DU_TAG 0xA0u                            /* (the upper half says these bytes were written by 4.1 or later) */
+#define DU_OK(s) (((s) & 0xF0u) == DU_TAG)
+/* SOURCE: off, one track, then the pairs, threes, all */
+static const uint8_t DU_ORDER[16] = {0, 1, 2, 4, 8, 3, 5, 9, 6, 10, 12, 7, 11, 13, 14, 15};
+static uint32_t du_pos(void) { uint32_t i = 0; while (i < 15u && DU_ORDER[i] != (set.du_src & 15u)) i++; return i; }
 #define SET_SIZE_37 ((uint32_t)((uint8_t *)&set.net_bt - (uint8_t *)&set))   /* (3.7-3.9's settings: without NETWORK) */
 #define NET_OK 0x40u
 #define SET_SIZE_36 ((uint32_t)((uint8_t *)&set.clk_out - (uint8_t *)&set))   /* (3.6's settings: without the SETUP page) */
@@ -125,7 +132,7 @@ static uint32_t ps_dirty;                       /* bit i: program sector i to sa
 
 static uint32_t page = PG_PERFORM, hold;       /* hold: bit t = track t's HOLD */
 static uint32_t trk_prog[NTRK], trk_edited[NTRK];   /* each track's program, and whether its sound was changed since */
-static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER */
+static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER, 7 SIDECHAIN */
 
 /* the sequencer, as the panel sees it */
 enum { REC_OFF, REC_READY, REC_ON };            /* REC: off, armed (the first note starts the loop), recording */
@@ -419,6 +426,7 @@ static void mix_apply(void)
     /* MASTER to the sound at once (#19, dmochen: VOLUME, DJ FILTER, DRIVE, COMP did nothing – they reached it only with
      * the next pattern's change) */
     ctl_m_vol = set.m_vol; ctl_m_dj = set.m_dj; ctl_m_drive = set.m_drive; ctl_m_comp = set.m_comp;
+    ctl_du_src = set.du_src & 15u; ctl_du_amt = set.du_amt & 127u; ctl_du_rel = set.du_rel & 127u;
 }
 static uint32_t trk_silent(uint32_t t) { return ctl_mix_off >> (t % NTRK) & 1u; }
 
@@ -429,8 +437,11 @@ static uint32_t trk_silent(uint32_t t) { return ctl_mix_off >> (t % NTRK) & 1u; 
 typedef struct {
     uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
     uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp;
+    uint8_t du_src, du_amt, du_rel;             /* (4.1: in what was psnd_t's padding, so its size and the slots stay) */
 } mixset_t;
 typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; } psnd_t;
+_Static_assert(sizeof(psnd_t) == 380u, "a slot's sounds changed size: the saved slots would not load");
+static void du_fix(mixset_t *m) { if (!DU_OK(m->du_src)) { m->du_src = DU_TAG; m->du_amt = 64; m->du_rel = 60; } }   /* (saved before 4.1: off) */
 static psnd_t psnd[NPAT], psnd_tmp;              /* psnd[n]: slot n's set as saved (or, never saved, as it was first played) */
 static psnd_t clip_snd;                         /* MEMORY's COPY: the sounds and mix (the steps in clip_pat) */
 static pattern_t clip_pat __attribute__((section(".pool")));
@@ -443,6 +454,7 @@ static void mx_from_set(mixset_t *m)
     for (i = 0; i < NFXP; i++) m->fx[i] = set.fx[i];
     m->dv_type = set.dv_type; m->dv_amt = set.dv_amt; m->dv_tone = set.dv_tone; m->dv_mix = set.dv_mix;
     m->m_vol = set.m_vol; m->m_dj = set.m_dj; m->m_drive = set.m_drive; m->m_comp = set.m_comp;
+    m->du_src = set.du_src; m->du_amt = set.du_amt; m->du_rel = set.du_rel;
 }
 static void mx_to_set(const mixset_t *m)        /* into the settings and the engine */
 {
@@ -453,6 +465,7 @@ static void mx_to_set(const mixset_t *m)        /* into the settings and the eng
     set.fx_ok = FX_OK;
     set.dv_type = m->dv_type; set.dv_amt = m->dv_amt; set.dv_tone = m->dv_tone; set.dv_mix = m->dv_mix;
     set.m_vol = m->m_vol; set.m_dj = m->m_dj; set.m_drive = m->m_drive; set.m_comp = m->m_comp;
+    set.du_src = m->du_src; set.du_amt = m->du_amt; set.du_rel = m->du_rel;
     mix_apply();
 }
 static void mx_prepare(uint32_t n)              /* pattern n's mixer, drive, master as the ISR takes them (mx_q) */
@@ -463,6 +476,7 @@ static void mx_prepare(uint32_t n)              /* pattern n's mixer, drive, mas
         for (t = 0; t < NTRK; t++) { mx_q.lvl[t] = ctl_mix_lvl[t]; mx_q.cho[t] = ctl_mix_cho[t]; mx_q.dly[t] = ctl_mix_dly[t]; mx_q.rev[t] = ctl_mix_rev[t]; mx_q.drv[t] = ctl_mix_drv[t]; mx_q.pan[t] = ctl_mix_pan[t]; }
         mx_q.off = ctl_mix_off; mx_q.dv_type = ctl_dv_type; mx_q.dv_amt = ctl_dv_amt; mx_q.dv_tone = ctl_dv_tone; mx_q.dv_mix = ctl_dv_mix;
         mx_q.m_vol = ctl_m_vol; mx_q.m_dj = ctl_m_dj; mx_q.m_drive = ctl_m_drive; mx_q.m_comp = ctl_m_comp;
+        mx_q.du_src = ctl_du_src; mx_q.du_amt = ctl_du_amt; mx_q.du_rel = ctl_du_rel;
         return;
     }
     for (t = 0; t < NTRK; t++) {
@@ -474,6 +488,7 @@ static void mx_prepare(uint32_t n)              /* pattern n's mixer, drive, mas
     mx_q.off = solo ? ~solo & ((1u << NTRK) - 1u) : mute;
     mx_q.dv_type = s->mx.dv_type; mx_q.dv_amt = s->mx.dv_amt; mx_q.dv_tone = s->mx.dv_tone; mx_q.dv_mix = s->mx.dv_mix;
     mx_q.m_vol = s->mx.m_vol; mx_q.m_dj = s->mx.m_dj; mx_q.m_drive = s->mx.m_drive; mx_q.m_comp = s->mx.m_comp;
+    mx_q.du_src = s->mx.du_src & 15u; mx_q.du_amt = s->mx.du_amt & 127u; mx_q.du_rel = s->mx.du_rel & 127u;
 }
 static void snd_capture(uint32_t n)             /* what plays now into pattern n's set */
 {
@@ -566,6 +581,7 @@ static int pat_from_v1(uint32_t n, pattern_t *p)
         s->mx.cho[1] = s->mx.dly[1] = s->mx.rev[1] = (uint8_t)(bp ? 127u - bdry : 127u);
         s->mx.mute = (uint8_t)((o.trk[0].mute ? 1u : 0u) | (o.trk[1].mute ? 2u : 0u));
         s->mx.solo = 0;
+        s->mx.du_src = DU_TAG;
     }
     return 0;
 }
@@ -630,6 +646,7 @@ static void snd_init(psnd_t *s)                 /* INIT: the four first sounds (
         s->mx.cho[t] = s->mx.dly[t] = s->mx.rev[t] = t ? 0 : 127;
     }
     s->mx.mute = s->mx.solo = 0;
+    s->mx.du_src = DU_TAG;
 }
 
 static void seq_cursor_set(uint32_t t, uint32_t n)   /* the cursor, and the roll's 16 with it */
@@ -938,8 +955,10 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     case K_ARP: scat(s, ARP_NAME[v % NARPMODE]); break;
     case K_DIV: scat(s, DIV_NAME[v % NDIV]); break;
     case K_DDIV: scat(s, DDIV_NAME[v % NDDIV]); break;
-    case K_MORPH:                               /* LP64 .. NOTCH .. HP63 */
-        if (v == 64u) scat(s, "NOTCH");
+    case K_MORPH:                               /* LP64 .. NOTCH .. HP63; the bands' distance; the shelf's gain */
+        if (ed_patch(P_FTYPE)->v[P_FTYPE] >= F_LSH) { int32_t d = ((int32_t)v - 64) * 18; d = (d + (d < 0 ? -32 : 32)) / 64; scat(s, d < 0 ? "-" : d ? "+" : ""); fmt_u(t, (uint32_t)(d < 0 ? -d : d)); scat(s, t); scat(s, "dB"); }
+        else if (ed_patch(P_FTYPE)->v[P_FTYPE] >= F_NT2) { uint32_t o = (1024u + v * 97u) * 10u / 3072u; fmt_u(s, o / 10u); scat(s, "."); fmt_u(t, o % 10u); scat(s, t); scat(s, "OCT"); }
+        else if (v == 64u) scat(s, "NOTCH");
         else { scat(s, v < 64u ? "LP " : "HP "); fmt_u(t, v < 64u ? 64u - v : v - 64u); scat(s, t); }
         break;
     case K_SEMI: if (v < 24u) { scat(s, "-"); fmt_u(t, 24u - v); } else { scat(s, v > 24u ? "+" : ""); fmt_u(t, v - 24u); } scat(s, t); break;
@@ -971,7 +990,7 @@ static void draw_header(void)
     {   /* short words; mode, filter, HOLD, SEQ and REC always (at most 23 characters: MONO NOTCH HOLD SEQ REC); then,
          * as far as they fit, ARP, FX */
         static const char *const MODE_S[4] = {"POLY", "DUAL", "UNI", "MONO"};
-        static const char *const FT_S[NFTYPE] = {"LP12", "HP12", "BP12", "NOTCH", "LP24", "SEM"};
+        static const char *const FT_S[NFTYPE] = {"LP12", "HP12", "BP12", "NOTCH", "LP24", "SEM", "NTCH2", "NTCH3", "BP2", "BP3", "LOSH", "HISH"};
         const uint8_t *pv = ed_patch(0)->v;     /* (the mode and filter of the sound the panel is on) */
         uint32_t arp = pv[P_ARP_MODE] != 0, fx = live.v[P_CHO_MIX] || live.v[P_DLY_MIX] || live.v[P_REV_MIX];
         uint32_t n = slen(MODE_S[pv[P_MODE] & 3u]) + 1u + slen(FT_S[pv[P_FTYPE] % NFTYPE])
@@ -1069,6 +1088,17 @@ static void draw_page(void)
             uint32_t t = i;
             k[i].label = mix_row == 6u ? MM[t] : ML[t];
             k[i].present = 1;
+            if (mix_row == 7u) {                /* (4.1) SIDECHAIN */
+                static const char *const MS[4] = {"SOURCE", "DUCK", "RELEASE", ""};
+                k[i].label = MS[t]; k[i].present = t < 3u; k[i].max = 127;
+                if (t == 0u) {
+                    uint32_t q, a = 0;
+                    for (q = 0; q < NTRK; q++) if (set.du_src >> q & 1u) { k[i].value[a++] = TRK_L[q]; k[i].value[a] = 0; }
+                    if (!a) scat(k[i].value, "OFF");
+                    k[i].v = (int32_t)du_pos(); k[i].max = 15;
+                } else if (t == 1u) { if (set.du_amt) scat(k[i].value, "-"); fmt_u(k[i].value + slen(k[i].value), (set.du_amt * 36u + 63u) / 127u); scat(k[i].value, "dB"); k[i].v = set.du_amt; }
+                else if (t == 2u) { fmt_u(k[i].value, duck_ms(set.du_rel)); scat(k[i].value, "ms"); k[i].v = set.du_rel; }
+            } else
             if (mix_row == 6u) {                /* (VIBE) MASTER */
                 if (t == 0u) { fmt_u(k[i].value, set.m_vol); k[i].v = set.m_vol; k[i].max = 127; }
                 else if (t == 1u) { int32_t d = (int32_t)set.m_dj - 64;
@@ -1124,10 +1154,10 @@ static void draw_page(void)
         } else if (seq_shown()) {
             seq_knob(&k[i], i);
         } else if (p >= 0) {
-            k[i].label = PDEF[p].name;
+            k[i].label = p == P_FMORPH && ed_patch(P_FTYPE)->v[P_FTYPE] >= F_NT2 ? (ed_patch(P_FTYPE)->v[P_FTYPE] >= F_LSH ? "GAIN" : "WIDTH") : PDEF[p].name;
             k[i].v = ed_patch((uint32_t)p)->v[p];
             k[i].max = PDEF[p].max;
-            k[i].bip = PDEF[p].kind == K_BIP || PDEF[p].kind == K_SEMI || PDEF[p].kind == K_MORPH;
+            k[i].bip = PDEF[p].kind == K_BIP || PDEF[p].kind == K_SEMI || (PDEF[p].kind == K_MORPH && !(ed_patch(P_FTYPE)->v[P_FTYPE] >= F_NT2 && ed_patch(P_FTYPE)->v[P_FTYPE] < F_LSH));
             k[i].present = 1;
             param_value(k[i].value, (uint32_t)p, (uint32_t)ed_patch((uint32_t)p)->v[p]);
         }
@@ -1136,7 +1166,7 @@ static void draw_page(void)
         static char title[24];
         const char *t = pg->title;
         if (layer == L_EDIT) { title[0] = 0; scat(title, "EDIT "); title[5] = TRK_L[seq_trk % NTRK]; title[6] = 0; scat(title, ": ERASE"); t = title; }
-        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
+        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : mix_row == 6u ? "MASTER" : "SIDECHAIN";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -1210,7 +1240,7 @@ static void draw_hints(void)
     else if (step_held >= 0) ui_hints("KNOB: EDIT  TAP LATER: LONG", "NOTE  LEVEL  RATCHET  GATE", C_AMBER);
     else if (layer == L_SEQ) ui_hints("WHITE KEYS = STEPS  OCT: PAGE", "F#3-A#4: PAGE 1-8 " NM_HOME ": LOCK", C_AMBER);
     else if (layer == L_EDIT) ui_hints("KEY: ERASE THAT NOTE", "OCT-: UNDO  OCT+: REDO", C_AMBER);
-    else if (layer == L_GLO) ui_hints(rec ? "1-4: RECORD A-D  5-8: MUTE" : "1-4: START/STOP A-D 5-8: MUTE", "9-12: SOLO  G5: TAP TEMPO", C_AMBER);
+    else if (layer == L_GLO) ui_hints(rec ? "1-4: RECORD A-D  5-8: MUTE" : "1-4: START/STOP A-D 5-8: MUTE", "9-12: SOLO  BLACK 1-4: KEY", C_AMBER);
     else if (layer == L_SAVE) ui_hints(NM_SAVE " TAPPED: MEMORY", "+ " NM_SELBTN " PRESSED: NEW SOUND", C_AMBER);
     else if (layer == L_FX) ui_hints("KNOBS: CHORUS DELAY REVERB", "AND THE DELAY'S TIME", C_AMBER);
     else ui_hints(ROT[r][0], ROT[r][1], C_CREAM);
@@ -1403,9 +1433,19 @@ static void mix_solo(uint32_t t)
     msg[0] = 0; scat(msg, set.mix_solo >> t & 1u ? "SOLO " : "SOLO OFF "); msg[slen(msg) + 1] = 0; msg[slen(msg)] = TRK_L[t];
     say(msg);
 }
+static void mix_key(uint32_t t)                 /* (4.1) track t ducks the others / no longer */
+{
+    static char msg[20];
+    t %= NTRK;
+    set.du_src ^= (uint8_t)(1u << t);
+    mix_apply(); set_dirty = 1; set_t = fm1_ms;
+    msg[0] = TRK_L[t]; msg[1] = 0; scat(msg, set.du_src >> t & 1u ? " DUCKS THE REST" : " DUCKS NO MORE");
+    say(msg);
+}
 
 /* GLO held, the tracks' layer (VIBE's pads): white keys 1-4 start / stop tracks A-D on the bar (REC lit: that track
- * records), 5-8 mute them, 9-12 solo them, the last (G5) taps the tempo */
+ * records), 5-8 mute them, 9-12 solo them, the last (G5) taps the tempo; the first four black keys: the
+ * SIDECHAIN's keys A-D */
 static void trk_launch(uint32_t t);
 static void trk_record(uint32_t t);
 static void glo_key(uint32_t k)
@@ -1415,6 +1455,7 @@ static void glo_key(uint32_t k)
     if (s2 >= 0 && s2 < 4) { if (rec) trk_record((uint32_t)s2); else trk_launch((uint32_t)s2); }
     else if (s2 >= 4 && s2 < 8) mix_mute((uint32_t)(s2 - 4));
     else if (s2 >= 8 && s2 < 12) mix_solo((uint32_t)(s2 - 8));
+    else if (KEY_PAGE[k] >= 0 && KEY_PAGE[k] < 4) mix_key((uint32_t)KEY_PAGE[k]);
     else if (s2 == 15) {                        /* tap tempo: the mean of the last taps */
         tap_t[2] = tap_t[1]; tap_t[1] = tap_t[0]; tap_t[0] = fm1_ms;
         if (tap_t[1] && tap_t[0] - tap_t[1] < 2000u) {
@@ -1473,6 +1514,7 @@ static void slot_lens_read(void)
         psnd[i].magic = 0;
         if (!slot_load(i, &undo_pat, sizeof undo_pat, &psnd[i], sizeof psnd[i]) && undo_pat.magic == PAT_MAGIC) {
             if (psnd[i].magic != PSN2_MAGIC) psnd[i].magic = 0;
+            du_fix(&psnd[i].mx);
         } else {
             psnd[i].magic = 0;
             if (pat_from_v1(i, &undo_pat)) continue;   /* (1.5's pattern: converted, its sounds in psnd[i]) */
@@ -2357,7 +2399,7 @@ static void app_main(void)
                 psect[n].tag = PS_TAG;
             }
         set.version = 0;
-        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_37) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
+        if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_40) && settings_load(&set, SET_SIZE_37) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
             set_v3_t o3;
             memset(&set, 0, sizeof set);
@@ -2399,6 +2441,7 @@ static void app_main(void)
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
     if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
     if (set.net_ok != NET_OK) { set.net_bt = 0; set.net_ok = NET_OK; }   /* (4.0: the radio off) */
+    if (!DU_OK(set.du_src)) { set.du_src = DU_TAG; set.du_amt = 64; set.du_rel = 60; }   /* (4.1: no key; DUCK -18 dB, 235 ms ready) */
     ctl_ext_link = set.sync_int % NSYNC == SYNC_LINK;
     nw_boot();                                  /* (4.0: the radio again, if it was left on; it starts 3 s in) */
     setup_apply();
@@ -2555,8 +2598,8 @@ static void app_main(void)
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
             else if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 0; }   /* again: the MIXER (VIBE's F1) */
             else if (page == PG_MIXER) {        /* there: its next row */
-                static const char *const MR[7] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER"};
-                mix_row = (mix_row + 1u) % 7u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
+                static const char *const MR[8] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "SIDECHAIN"};
+                mix_row = (mix_row + 1u) % 8u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
             }
             else np = PG_PERFORM;
         }
@@ -2669,6 +2712,11 @@ static void app_main(void)
                     else if (k == 2) set.m_drive = (uint8_t)clampi((int32_t)set.m_drive + e * 2, 0, 127);
                     else set.m_comp = (uint8_t)clampi((int32_t)set.m_comp + e * 2, 0, 127);
                 }
+                else if (mix_row == 7u) {       /* (4.1) SIDECHAIN */
+                    if (k == 0) set.du_src = (uint8_t)(DU_TAG | DU_ORDER[clampi((int32_t)du_pos() + (e > 0 ? 1 : -1), 0, 15)]);
+                    else if (k == 1) set.du_amt = (uint8_t)clampi((int32_t)set.du_amt + e * 2, 0, 127);
+                    else if (k == 2) set.du_rel = (uint8_t)clampi((int32_t)set.du_rel + e * 2, 0, 127);
+                }
                 else if (mix_row == 0u) set.mix_lvl[k] = (uint8_t)clampi((int32_t)set.mix_lvl[k] + e, 0, 127);
                 else if (mix_row == 1u) set.mix_pan[k] = (int8_t)clampi((int32_t)set.mix_pan[k] + e, -64, 64);
                 else { uint8_t *sv = mix_row == 2u ? set.mix_cho : mix_row == 3u ? set.mix_dly : mix_row == 5u ? set.mix_drv : set.mix_rev; sv[k] = (uint8_t)clampi((int32_t)sv[k] + e * 2, 0, 127); }
@@ -2719,6 +2767,7 @@ static void app_main(void)
                 int32_t step = PDEF[p].max >= 100 ? 2 : 1;
                 set_param((uint32_t)p, (int32_t)ed_patch((uint32_t)p)->v[p] + e * step);
                 auto_rec((uint32_t)p);
+                if (p == P_FTYPE && ed_patch(P_FTYPE)->v[p] >= F_NT2) say(ed_patch(P_FTYPE)->v[p] >= F_LSH ? "FILTER +: ITS GAIN" : "FILTER +: ITS WIDTH");
                 if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p >= P_CHO_RATE) dirty_tags = 1;
                 dirty_hdr = 1;
             }
@@ -2759,6 +2808,8 @@ static void app_main(void)
                 if (set.mix_mute >> k & 1u) lit |= 1u << WK[4u + k]; else glow |= 1u << WK[4u + k];
                 if (set.mix_solo >> k & 1u) lit |= 1u << WK[8u + k]; else glow |= 1u << WK[8u + k];
             }
+            for (k = 0; k < 27u; k++)
+                if (KEY_PAGE[k] >= 0 && KEY_PAGE[k] < 4) { if (set.du_src >> KEY_PAGE[k] & 1u) lit |= 1u << k; else glow |= 1u << k; }
             if (fm1_ms - beat_t < 90u && ctl_seq_run) lit |= 1u << WK[15]; else glow |= 1u << WK[15];
         } else {
             for (k = 0; k < NV; k++)
@@ -2867,9 +2918,10 @@ static void app_main(void)
                 }
             }
             for (t = 0; t < NTRK; t++) { st[t] = pat.trk[t].len ? trk_state(t) : 4u; mk = mk * 7u + st[t] + set.mix_lvl[t] * 5u + meter[t] * 131u; }
+            mk = mk * 7u + set.du_src;
             if ((dirty_steps || mk != mix_key) && fm1_ms - t_steps >= 30u) {
                 dirty_steps = 0; t_steps = fm1_ms; mix_key = mk;
-                ui_mix_strip(set.mix_lvl, set.mix_mute, set.mix_solo, st, seq_trk, blink, meter);
+                ui_mix_strip(set.mix_lvl, set.mix_mute, set.mix_solo, st, seq_trk, blink, meter, set.du_src & 15u);
             }
         } else {
         if (fm1_ms - t_led >= 40u) {
