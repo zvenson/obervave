@@ -132,7 +132,7 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 
 ## Status (2026-10-13, third session)
 
-**4.1 (in work, 2026-12-30, not on the device, not released; a hub user with two FM-1s asked for filters and ducking):**
+**4.1 (2026-12-31, tag v4.1, FM-1_9541, SMK-37 _9541 (not tried on one); the user on the FM-1: "sidechain scheint zu funktionieren"; the render time with NOTCH 3 not reported; a hub user with two FM-1s asked for filters and ducking):**
 filter types 6-11 appended (`F_NT2 F_NT3 F_BP2 F_BP3 F_LSH F_HSH`): no new parameter (the name sits at v[NPARAM], a
 new one would move it in every saved patch), MORPH is WIDTH / GAIN there; bands 2 and 3 share their memory with the
 ladder (union in voice_t, cleared when `v->ft` changes); shelf = Simper's SVF mix (`shelf_block`). CC 34 (TYPE) now

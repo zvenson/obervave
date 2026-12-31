@@ -3,7 +3,7 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
-## 4.1 – unreleased
+## 4.1 – 2026-12-31
 
 From a player with two FM-1s who asked for more filters and for ducking. Thank you.
 
@@ -23,6 +23,7 @@ From a player with two FM-1s who asked for more filters and for ducking. Thank y
 - **Quiet sounds are cleaner.** The output stage dropped two bits before its last step, so releases and tails faded out
   in coarse steps. They are kept now: 8 to 10 dB less noise and distortion on quiet notes. Loud ones sound as before.
 - MORPH glides as CUTOFF does.
+- The SMK-37 packages are 4.1 too.
 - **If you automate the filter's TYPE by MIDI (CC 34):** the knob now spans twelve types, so the same CC value can pick
   another type than before. Saved sounds and patterns keep theirs.
 

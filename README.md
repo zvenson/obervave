@@ -13,18 +13,19 @@ its sounds and its mix. 99 programs (70 factory sounds).
 
 <p align="center"><img src="docs/screen.png" width="240" alt="OberVave's screen: program 01 DARK ARP, the ARP page with four knobs, the scope, eight voice LEDs"></p>
 
-> **Released: 4.0** (`docs/firmware/obervave-4.0.fwsc`, identity `FM-1_9540`; SMK-37 in `docs/firmware/smk37`):
-> **Wi-Fi, Ableton Link and Bluetooth MIDI** on the FM-1's own radio: the NETWORK page under GLO (all of it in
-> [CHANGELOG.md](CHANGELOG.md)). 3.9: **a sequencer started by hand stays locked to an incoming MIDI clock**. 3.8: **the FM-1's second processor core** computes the reverb and part of the voices, and the **battery** is in the
-> header. 3.5.4: **stays
-> in sync with an external clock while you switch pages** (#46, thanks dmochen). 3.5.3: a
-> **smooth pitch bend** (no more steps from a coarse wheel). 3.5.2: **locked to an external MIDI
-> clock**, no more drift (#25, thanks adub671). 3.5.1: MASTER's VOLUME, DJ FILTER, DRIVE and COMP work as you turn
-> them (#19, thanks dmochen). 3.5 brought **saving made simple**. SAVE opens
-> MEMORY, the 8 slots; a slot holds everything (the steps of the four tracks, their sounds, the mixer, the effects,
-> MASTER); KNOB 2 picks SAVE, LOAD, COPY, PASTE, INIT or SOUND, SAVE does it. Nothing saves itself any more: LOAD the
-> slot again to go back to how it was saved. Also new: a **backup** of everything to a file and back from the browser,
-> and **VIBE LINK** (the FM-1 as the VIBE FM's controller). All versions: [CHANGELOG.md](CHANGELOG.md).
+> **Released: 4.1** (`docs/firmware/obervave-4.1.fwsc`, identity `FM-1_9541`; SMK-37 in `docs/firmware/smk37`): **six
+> new filter types** (two or three notches or bands, low and high shelf) and **SIDECHAIN**, ducking from any of the
+> four tracks, on its own page under GLO. All of it in [CHANGELOG.md](CHANGELOG.md). 4.0: **Wi-Fi, Ableton Link and
+> Bluetooth MIDI** on the FM-1's own radio: the NETWORK page under GLO. 3.9: **a sequencer started by hand stays
+> locked to an incoming MIDI clock**. 3.8: **the FM-1's second processor core** computes the reverb and part of the
+> voices, and the **battery** is in the header. 3.5.4: **stays in sync with an external clock while you switch pages**
+> (#46, thanks dmochen). 3.5.3: a **smooth pitch bend** (no more steps from a coarse wheel). 3.5.2: **locked to an
+> external MIDI clock**, no more drift (#25, thanks adub671). 3.5.1: MASTER's VOLUME, DJ FILTER, DRIVE and COMP work
+> as you turn them (#19, thanks dmochen). 3.5 brought **saving made simple**. SAVE opens MEMORY, the 8 slots; a slot
+> holds everything (the steps of the four tracks, their sounds, the mixer, the effects, MASTER); KNOB 2 picks SAVE,
+> LOAD, COPY, PASTE, INIT or SOUND, SAVE does it. Nothing saves itself any more: LOAD the slot again to go back to how
+> it was saved. Also new: a **backup** of everything to a file and back from the browser, and **VIBE LINK** (the FM-1
+> as the VIBE FM's controller). All versions: [CHANGELOG.md](CHANGELOG.md).
 >
 > **3.3.2** (identity `FM-1_9533`): OberVave's screen, live and as big as you like, on a computer or phone with
 > [FM-1 Mirror](https://github.com/pfkellogg/fm1-mirror) by Patrick F. Kellogg – for players who cannot read the 1.54-inch
