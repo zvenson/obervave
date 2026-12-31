@@ -1,8 +1,9 @@
-# (3.6) the SCALE page (GLO tapped three times: GLOBAL, OUTPUT, SCALE): KEY, SCALE, CHORD, TUNING; INIT sound
+# (3.6) the SCALE page (GLO tapped four times: GLOBAL, SIDECHAIN, OUTPUT, SCALE): KEY, SCALE, CHORD, TUNING; INIT sound
 # (FM-1 ids: btn 7 GLO; enc 2-5 K1-K4, one step a turn; keys bit 7 = C4, 9 = D4, 11 = E4, 12 = F4, 14 = G4)
 2900 midi 0xC0 70 0
 3000 btn 7
-3300 btn 7
+3200 btn 7
+3400 btn 7
 3600 btn 7
 3900 shot
 # CHORD SCALE: C4 = C E G, D4 = D F A (C major)

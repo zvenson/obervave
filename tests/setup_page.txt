@@ -1,9 +1,10 @@
-# (3.7) the SETUP page: GLO four times (GLOBAL, OUTPUT, SCALE, SETUP), CLOCK OUT on, WHEEL to CUTOFF; PLAY: start, 24
+# (3.7) the SETUP page: GLO five times (GLOBAL, SIDECHAIN, OUTPUT, SCALE, SETUP), CLOCK OUT on, WHEEL to CUTOFF; PLAY: start, 24
 # clocks a quarter, stop. CC 1 then moves the cutoff
 3000 btn 7
 3200 btn 7
-3400 btn 7
-3600 btn 7
+3350 btn 7
+3500 btn 7
+3650 btn 7
 3800 enc 3 1
 4000 enc 4 1
 4200 shot

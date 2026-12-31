@@ -136,7 +136,7 @@ GPL-3.0. Identity `FM-1_95N`. Name by the user ("OberVave": Ober... + M-VAVE).
 filter types 6-11 appended (`F_NT2 F_NT3 F_BP2 F_BP3 F_LSH F_HSH`): no new parameter (the name sits at v[NPARAM], a
 new one would move it in every saved patch), MORPH is WIDTH / GAIN there; bands 2 and 3 share their memory with the
 ladder (union in voice_t, cleared when `v->ft` changes); shelf = Simper's SVF mix (`shelf_block`). CC 34 (TYPE) now
-spans 12 types. SIDECHAIN (`duck_process`, obv_engine.h): mixer row 7, GLO + black keys 1-4 (`mix_key`); keys heard
+spans 12 types. SIDECHAIN (`duck_process`, obv_engine.h): its own page `PG_DUCK` (GLO: GLOBAL → SIDECHAIN → OUTPUT ..; the user: not a mixer row), GLO + black keys 1-4 (`mix_key`); keys heard
 before fader and mute, their dry sound goes round the gain in bus[0]; `du_src` = DU_TAG | mask, in what was psnd_t's
 padding (380 bytes, asserted: a slot loads by its size) and at the end of the settings (`SET_SIZE_40`). Output stage and
 sends keep all bits (were `>> 2` first). Host: NOTCH 3 ~+4 % over LP24 with 8 voices; the chip's int64 cost is not

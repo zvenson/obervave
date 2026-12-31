@@ -13,13 +13,13 @@ From a player with two FM-1s who asked for more filters and for ducking. Thank y
     envelope, the LFO and key tracking move them together, RESO makes them narrower.
   - **LO SHLF, HI SHLF**: a low and a high shelf at the cutoff. MORPH becomes **GAIN**, -18 to +18 dB (the middle is
     flat); RESO adds a bump at the corner. A boost lowers the whole sound by half as much, so it does not just overdrive.
-- **SIDECHAIN**: ducking, a new row of the MIXER after MASTER. **SOURCE** is the track that pushes the rest down, or
+- **SIDECHAIN**: ducking, with a page of its own under GLO, right after GLOBAL. **SOURCE** is the track that pushes the rest down, or
   any mix of A, B, C and D; **DUCK** how far, up to -36 dB; **RELEASE** how fast it comes back, 20 to 785 ms.
   - The source track itself is not ducked. The other tracks and every effect's return are, reverb tails too; MASTER's
     COMP comes after it.
   - A muted source still ducks: mute the kick and only its pumping stays.
   - Switch sources while you play: hold GLO, the first four black keys turn A, B, C and D on and off as a source. A
-    source has a K in the mixer. Each pattern saves its own setting.
+    source has a K in the mixer and on the page, which shows the four tracks and their meters too. Each pattern saves its own setting.
 - **Quiet sounds are cleaner.** The output stage dropped two bits before its last step, so releases and tails faded out
   in coarse steps. They are kept now: 8 to 10 dB less noise and distortion on quiet notes. Loud ones sound as before.
 - MORPH glides as CUTOFF does.

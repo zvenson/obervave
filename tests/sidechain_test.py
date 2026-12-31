@@ -12,7 +12,7 @@ TMP = Path(tempfile.mkdtemp(prefix="obv-sc-"))
 EXE = TMP / "obv"
 subprocess.run(["cc", "-O2", "-w", "-DOBV_HOST", "-I" + str(ROOT / "firmware/src"), "-I" + str(ROOT / "firmware/gen"),
                 "-o", str(EXE), str(ROOT / "firmware/src/obervave.c")], check=True)
-GLO, HOME, KICKS = 7, 8, [6000 + 600 * i for i in range(8)]
+GLO, KICKS = 7, [6000 + 600 * i for i in range(8)]
 
 
 def run(name, lines):
@@ -36,7 +36,7 @@ def base(extra):
 
 
 def to_sidechain(source, duck):
-    return [(3200 + 100 * i, f"btn {HOME}") for i in range(9)] + [(4200 + 50 * i, "enc 2 1") for i in range(source)] + \
+    return [(3200, f"btn {GLO}")] + [(4200 + 50 * i, "enc 2 1") for i in range(source)] + \
            [(4400, f"enc 3 {duck}"), (4500, "shot")]
 
 

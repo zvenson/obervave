@@ -132,7 +132,7 @@ static uint32_t ps_dirty;                       /* bit i: program sector i to sa
 
 static uint32_t page = PG_PERFORM, hold;       /* hold: bit t = track t's HOLD */
 static uint32_t trk_prog[NTRK], trk_edited[NTRK];   /* each track's program, and whether its sound was changed since */
-static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER, 7 SIDECHAIN */
+static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER */
 
 /* the sequencer, as the panel sees it */
 enum { REC_OFF, REC_READY, REC_ON };            /* REC: off, armed (the first note starts the loop), recording */
@@ -1088,17 +1088,6 @@ static void draw_page(void)
             uint32_t t = i;
             k[i].label = mix_row == 6u ? MM[t] : ML[t];
             k[i].present = 1;
-            if (mix_row == 7u) {                /* (4.1) SIDECHAIN */
-                static const char *const MS[4] = {"SOURCE", "DUCK", "RELEASE", ""};
-                k[i].label = MS[t]; k[i].present = t < 3u; k[i].max = 127;
-                if (t == 0u) {
-                    uint32_t q, a = 0;
-                    for (q = 0; q < NTRK; q++) if (set.du_src >> q & 1u) { k[i].value[a++] = TRK_L[q]; k[i].value[a] = 0; }
-                    if (!a) scat(k[i].value, "OFF");
-                    k[i].v = (int32_t)du_pos(); k[i].max = 15;
-                } else if (t == 1u) { if (set.du_amt) scat(k[i].value, "-"); fmt_u(k[i].value + slen(k[i].value), (set.du_amt * 36u + 63u) / 127u); scat(k[i].value, "dB"); k[i].v = set.du_amt; }
-                else if (t == 2u) { fmt_u(k[i].value, duck_ms(set.du_rel)); scat(k[i].value, "ms"); k[i].v = set.du_rel; }
-            } else
             if (mix_row == 6u) {                /* (VIBE) MASTER */
                 if (t == 0u) { fmt_u(k[i].value, set.m_vol); k[i].v = set.m_vol; k[i].max = 127; }
                 else if (t == 1u) { int32_t d = (int32_t)set.m_dj - 64;
@@ -1127,6 +1116,16 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
             else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
+        } else if (page == PG_DUCK && !layer && !SMK_PAD_HELD) {   /* (4.1) SIDECHAIN: SOURCE, DUCK, RELEASE */
+            static const char *const KL[4] = {"SOURCE", "DUCK", "RELEASE", ""};
+            k[i].label = KL[i]; k[i].present = i < 3u; k[i].max = 127;
+            if (i == 0) {
+                uint32_t q, a = 0;
+                for (q = 0; q < NTRK; q++) if (set.du_src >> q & 1u) { k[i].value[a++] = TRK_L[q]; k[i].value[a] = 0; }
+                if (!a) scat(k[i].value, "OFF");
+                k[i].v = (int32_t)du_pos(); k[i].max = 15;
+            } else if (i == 1) { if (set.du_amt) scat(k[i].value, "-"); fmt_u(k[i].value + slen(k[i].value), (set.du_amt * 36u + 63u) / 127u); scat(k[i].value, "dB"); k[i].v = set.du_amt; }
+            else if (i == 2) { fmt_u(k[i].value, duck_ms(set.du_rel)); scat(k[i].value, "ms"); k[i].v = set.du_rel; }
         } else if (page == PG_SCALE && !layer && !SMK_PAD_HELD) {   /* (3.6) KEY, SCALE, CHORD, TUNING: obv_scale.h */
             k[i].label = SCP_LABEL[i];
             k[i].present = 1;
@@ -1166,7 +1165,7 @@ static void draw_page(void)
         static char title[24];
         const char *t = pg->title;
         if (layer == L_EDIT) { title[0] = 0; scat(title, "EDIT "); title[5] = TRK_L[seq_trk % NTRK]; title[6] = 0; scat(title, ": ERASE"); t = title; }
-        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : mix_row == 6u ? "MASTER" : "SIDECHAIN";
+        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -2551,7 +2550,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : page == PG_SETUP && !BOARD_SMK37 ? PG_NET : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP, 4.0: NETWORK, the FM-1's) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_DUCK : page == PG_DUCK ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : page == PG_SETUP && !BOARD_SMK37 ? PG_NET : PG_GLOBAL;   /* (4.1: SIDECHAIN, 3.6: SCALE, 3.7: SETUP, 4.0: NETWORK, the FM-1's) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -2598,8 +2597,8 @@ static void app_main(void)
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
             else if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 0; }   /* again: the MIXER (VIBE's F1) */
             else if (page == PG_MIXER) {        /* there: its next row */
-                static const char *const MR[8] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "SIDECHAIN"};
-                mix_row = (mix_row + 1u) % 8u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
+                static const char *const MR[7] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER"};
+                mix_row = (mix_row + 1u) % 7u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
             }
             else np = PG_PERFORM;
         }
@@ -2655,7 +2654,7 @@ static void app_main(void)
             if (is_seq_page(np) != is_seq_page(page)) {   /* into / out of the full-screen sequencer: all new */
                 lcd_fill(0, 0, 240, 240, C_PANEL);
                 dirty_hdr = dirty_tags = 1; scope_state = 1; t_scope = 0;
-            } else if ((np == PG_MIXER) != (page == PG_MIXER)) {   /* into / out of the mixer: its strip or the scope's */
+            } else if (HAS_STRIP(np) != HAS_STRIP(page)) {   /* into / out of the mixer: its strip or the scope's */
                 lcd_fill(0, 146, 240, 94, C_PANEL);
                 scope_state = 1; t_scope = 0; leds_q = 0xFFFFFFFFu;
             }
@@ -2712,11 +2711,6 @@ static void app_main(void)
                     else if (k == 2) set.m_drive = (uint8_t)clampi((int32_t)set.m_drive + e * 2, 0, 127);
                     else set.m_comp = (uint8_t)clampi((int32_t)set.m_comp + e * 2, 0, 127);
                 }
-                else if (mix_row == 7u) {       /* (4.1) SIDECHAIN */
-                    if (k == 0) set.du_src = (uint8_t)(DU_TAG | DU_ORDER[clampi((int32_t)du_pos() + (e > 0 ? 1 : -1), 0, 15)]);
-                    else if (k == 1) set.du_amt = (uint8_t)clampi((int32_t)set.du_amt + e * 2, 0, 127);
-                    else if (k == 2) set.du_rel = (uint8_t)clampi((int32_t)set.du_rel + e * 2, 0, 127);
-                }
                 else if (mix_row == 0u) set.mix_lvl[k] = (uint8_t)clampi((int32_t)set.mix_lvl[k] + e, 0, 127);
                 else if (mix_row == 1u) set.mix_pan[k] = (int8_t)clampi((int32_t)set.mix_pan[k] + e, -64, 64);
                 else { uint8_t *sv = mix_row == 2u ? set.mix_cho : mix_row == 3u ? set.mix_dly : mix_row == 5u ? set.mix_drv : set.mix_rev; sv[k] = (uint8_t)clampi((int32_t)sv[k] + e * 2, 0, 127); }
@@ -2732,6 +2726,12 @@ static void app_main(void)
                 else if (k == 2) set.midi_ch = (uint8_t)clampi(set.midi_ch + e, 0, 16);
                 else { set.tune = (int8_t)clampi(set.tune + e, -50, 50); ctl_tune8 = set.tune * 256 / 100; }
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_DUCK && !layer && !SMK_PAD_HELD) {   /* (4.1) */
+                if (k == 0) set.du_src = (uint8_t)(DU_TAG | DU_ORDER[clampi((int32_t)du_pos() + (e > 0 ? 1 : -1), 0, 15)]);
+                else if (k == 1) set.du_amt = (uint8_t)clampi((int32_t)set.du_amt + e * 2, 0, 127);
+                else if (k == 2) set.du_rel = (uint8_t)clampi((int32_t)set.du_rel + e * 2, 0, 127);
+                mix_apply(); set_dirty = 1; set_t = fm1_ms;
+                dirty_steps = 1;
             } else if (page == PG_SCALE && !layer && !SMK_PAD_HELD) {   /* (3.6) */
                 scale_turn(k, e);
                 set_dirty = 1; set_t = fm1_ms;
@@ -2904,7 +2904,7 @@ static void app_main(void)
         if (dirty_hdr && fm1_ms - t_hdr >= 30u) { dirty_hdr = 0; t_hdr = fm1_ms; draw_header(); }
         if (dirty_page && fm1_ms - t_page >= 30u) { dirty_page = 0; t_page = fm1_ms; draw_page(); }
         if (dirty_tags) { dirty_tags = 0; draw_tags(); }
-        if (page == PG_MIXER) {                 /* the mixer: its strip instead of the scope and the voice lights */
+        if (HAS_STRIP(page)) {                  /* the mixer, SIDECHAIN: the tracks' strip instead of the scope and the voice lights */
             static uint32_t mix_key = 0xFFFFFFFFu;
             uint32_t t, st[NTRK], blink = (fm1_ms / 250u) & 1u, mk = set.mix_mute | set.mix_solo << 4 | seq_trk << 8 | blink << 10;
             static uint8_t meter[NTRK]; static uint32_t t_meter;

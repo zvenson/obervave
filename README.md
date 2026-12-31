@@ -88,7 +88,7 @@ while a layer is held locks it open; its button lets it go.
 
 | Hold | Keys | KNOB 1 · 2 · 3 · 4 | Tap |
 | --- | --- | --- | --- |
-| **GLO** | white 1-4 (F3 .. B3): start / stop track A-D on the bar (REC lit: record it); 5-8: mute A-D; 9-12: solo A-D; G5: tap tempo; the first four black keys: A-D as SIDECHAIN source | - | GLOBAL (TEMPO, CLICK, MIDI CH, TUNE; the CPU time and the sync in its title) / OUTPUT (VOICE is under EDIT since 3.3, after OSC 2) / SCALE (KEY, SCALE, CHORD: every note a chord, TUNING: microtonal) / SETUP (SYNC, CLK OUT: MIDI clock out, WHEEL: the mod wheel's destination, LIGHTS: the panel's backlight; the version and the battery in its title) / NETWORK (FM-1: WIFI OFF / JOIN / HOTSPOT, LINK: Ableton Link, BT MIDI; the radio's state below the knobs) |
+| **GLO** | white 1-4 (F3 .. B3): start / stop track A-D on the bar (REC lit: record it); 5-8: mute A-D; 9-12: solo A-D; G5: tap tempo; the first four black keys: A-D as SIDECHAIN source | - | GLOBAL (TEMPO, CLICK, MIDI CH, TUNE; the CPU time and the sync in its title) / SIDECHAIN (SOURCE: the tracks that duck the others, DUCK, RELEASE; the four tracks below the knobs) / OUTPUT (VOICE is under EDIT since 3.3, after OSC 2) / SCALE (KEY, SCALE, CHORD: every note a chord, TUNING: microtonal) / SETUP (SYNC, CLK OUT: MIDI clock out, WHEEL: the mod wheel's destination, LIGHTS: the panel's backlight; the version and the battery in its title) / NETWORK (FM-1: WIFI OFF / JOIN / HOTSPOT, LINK: Ableton Link, BT MIDI; the radio's state below the knobs) |
 | **SEQ** | steps 1-16 of the page (tap: set with the last note or chord / clear; hold + a later step: one long note); black keys F#3 .. A#4: page 1-8 | NOTE · DIV · SWING · LENGTH; a step held: NOTE · LEVEL · RATCHET · GATE | the sequencer (full screen); again: its next view |
 | **EDIT** | erase that note (playing: as the playhead passes) | SHIFT · LENGTH x2 / 1/2 · TRANSPOSE | OSC / FILTER pages; in STEPS: clear the step |
 | **SAVE** | with SELECT pressed: a random sound | - | MEMORY (see below); there: do the chosen action |
@@ -99,7 +99,7 @@ while a layer is held locks it open; its button lets it go.
   the MIXER the next pattern (on the bar), elsewhere the tempo; **SELECT held** in STEPS shows STEP+, pressed on
   GLOBAL it switches SYNC (AUTO: a MIDI clock leads; INTERNAL: ignored; USB / TRS: only that one's clock). **OCT- / OCT+** the octave (both: 0).
 - **HOME** PERFORM (CUTOFF, RESO, ENV AMT, RELEASE); again: the **MIXER**; there, again: its next row (LEVEL, PAN,
-  SEND CHORUS, SEND DELAY, SEND REVERB, SEND DRIVE, MASTER, SIDECHAIN). KNOB 1-4 are tracks A-D in the row (MASTER: VOLUME, DJ
+  SEND CHORUS, SEND DELAY, SEND REVERB, SEND DRIVE, MASTER). KNOB 1-4 are tracks A-D in the row (MASTER: VOLUME, DJ
   FILTER, DRIVE, COMP); under them each track's level, a meter, PLAY / STOP and its mute and solo.
 - **PLAY** starts the tracks that are on from step 1 / stops (the light flashes on the beat). **REC** playing:
   record the chosen track now / stop; stopped: armed, the first note starts (CLICK on COUNT-IN: PLAY counts in a
